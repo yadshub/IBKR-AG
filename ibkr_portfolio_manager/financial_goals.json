@@ -1,0 +1,103 @@
+{
+  "user_profile": {
+    "current_age": 35,
+    "retirement_age": 65,
+    "monthly_investment_total": 888,
+    "ibkr_monthly_allocation": 300,
+    "viac_monthly_allocation": 388,
+    "ubs_monthly_allocation": 200,
+    "monthly_expenses": 3333,
+    "currency": "CHF"
+  },
+  "goals": {
+    "emergency_fund": {
+      "title": "Emergency Fund (6 Months)",
+      "target": 20000,
+      "priority": "High",
+      "timeline": "Next 12 months",
+      "description": "Maintain liquid emergency fund covering 6 months of living expenses",
+      "enabled": true,
+      "calculation_method": "cash_based",
+      "notes": "6 months × CHF 3,333 monthly expenses = CHF 20,000"
+    },
+    "investment_milestone_10k": {
+      "title": "First Investment Milestone",
+      "target": 10000,
+      "priority": "Medium",
+      "timeline": "Next 6-12 months",
+      "description": "Reach CHF 10,000 in total investment portfolio",
+      "enabled": true,
+      "calculation_method": "portfolio_value",
+      "notes": "Initial milestone for building wealth"
+    },
+    "investment_milestone_50k": {
+      "title": "Major Investment Milestone",
+      "target": 50000,
+      "priority": "Medium",
+      "timeline": "3-5 years",
+      "description": "Build substantial CHF 50,000 investment portfolio",
+      "enabled": true,
+      "calculation_method": "portfolio_value",
+      "notes": "Significant wealth accumulation target"
+    },
+    "investment_milestone_100k": {
+      "title": "Six-Figure Portfolio",
+      "target": 100000,
+      "priority": "High",
+      "timeline": "7-10 years",
+      "description": "Achieve CHF 100,000 total investment portfolio",
+      "enabled": true,
+      "calculation_method": "portfolio_value",
+      "notes": "Major milestone - six-figure portfolio"
+    },
+    "retirement_savings": {
+      "title": "Retirement Savings Target",
+      "target": 500000,
+      "priority": "High",
+      "timeline": "30 years",
+      "description": "Accumulate CHF 500,000 by retirement through systematic investing",
+      "enabled": true,
+      "calculation_method": "portfolio_value",
+      "notes": "Conservative retirement goal for Swiss living standards"
+    },
+    "annual_investment_target": {
+      "title": "Annual Investment Target 2025",
+      "target": 10656,
+      "priority": "High",
+      "timeline": "End of 2025",
+      "description": "Maintain CHF 888 monthly systematic investment across all platforms",
+      "enabled": true,
+      "calculation_method": "annual_contributions",
+      "notes": "CHF 888/month × 12 months = CHF 10,656"
+    },
+    "pillar_3a_max": {
+      "title": "Pillar 3a Maximum Contribution",
+      "target": 7056,
+      "priority": "High",
+      "timeline": "End of 2025",
+      "description": "Maximize tax-deductible Pillar 3a contributions",
+      "enabled": false,
+      "calculation_method": "pillar_3a",
+      "notes": "2025 maximum: CHF 7,056 for employed individuals"
+    },
+    "house_downpayment": {
+      "title": "House Down Payment Fund",
+      "target": 150000,
+      "priority": "Medium",
+      "timeline": "10-15 years",
+      "description": "Save 20% down payment for Swiss property purchase",
+      "enabled": false,
+      "calculation_method": "portfolio_value",
+      "notes": "20% of CHF 750,000 property value"
+    }
+  },
+  "projections": {
+    "annual_return_conservative": 0.04,
+    "annual_return_moderate": 0.06,
+    "annual_return_aggressive": 0.08,
+    "inflation_rate_switzerland": 0.015,
+    "default_return_assumption": 0.06
+  },
+  "last_updated": "2025-10-05T00:00:00",
+  "version": "1.0"
+}

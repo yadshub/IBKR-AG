@@ -1,0 +1,39 @@
+# Enhanced IBKR Portfolio Manager
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Logs
+*.log
+logs/
+
+# Environment variables
+.env
+.env.local
+.env.production
+
+# Data and exports
+data/
+exports/
+snapshots/
+ibkr_portfolio_manager/docs/portfolio_export_*.json
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IBKR specific
+tws_settings/
+ibkr_logs/
+ibkr_portfolio_manager/__pycache__/config.cpython-310.pyc
+ibkr_portfolio_manager/__pycache__/main.cpython-310.pyc
+
+# uv and virtual environment
+.venv/
+uv.lock

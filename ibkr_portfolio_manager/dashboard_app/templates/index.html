@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IBKR Antigravity - Portfolio</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='img/favicon.png') }}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='img/favicon.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+    <link rel="mask-icon" href="{{ url_for('static', filename='img/favicon.png') }}" color="#5bbad5">
+
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.4/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3.5">
+</head>
+
+<body>
+
+    <!-- M3 Navigation Drawer -->
+    <nav class="md-nav-drawer" id="nav-drawer">
+        <div class="md-drawer-header">
+            <img src="{{ url_for('static', filename='img/app_logo.svg') }}" alt="Antigravity Logo" class="app-logo">
+            <div class="md-drawer-title">Antigravity</div>
+            <div class="md-drawer-subtitle">Portfolio Manager</div>
+        </div>
+
+        <div class="md-nav-list">
+            <a href="#" class="md-nav-item active" onclick="showSection('overview')">
+                <i class="fas fa-chart-pie"></i>
+                <span>Overview</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('portfolio-evaluation')">
+                <i class="fas fa-file-invoice-dollar"></i>
+                <span>Evaluation</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('ai-analysis')">
+                <i class="fas fa-robot"></i>
+                <span>AI Insights</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('positions')">
+                <i class="fas fa-list"></i>
+                <span>Positions</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('analytics')">
+                <i class="fas fa-chart-line"></i>
+                <span>Analytics</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('manual-assets')">
+                <i class="fas fa-wallet"></i>
+                <span>Assets</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('remittance')">
+                <i class="fas fa-exchange-alt"></i>
+                <span>Remittance</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="window.openExportModal()">
+                <i class="fas fa-file-export"></i>
+                <span>Reports</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('actions')">
+                <i class="fas fa-tasks"></i>
+                <span>Actions</span>
+                <span id="action-items-badge" class="md-nav-badge" style="display: none;">0</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('position-chat')">
+                <i class="fas fa-comments"></i>
+                <span>Position Chat</span>
+            </a>
+        </div>
+
+        <div style="margin-top: auto; padding: 24px;">
+            <!-- Connection Status (Removed Legacy) -->
+
+            <button onclick="toggleSidebarCollapse()" class="md-btn md-btn-text" title="Toggle Menu"
+                id="sidebar-toggle-btn"
+                style="width: 100%; color: var(--md-sys-color-on-surface-variant); justify-content: flex-start;">
+                <i class="fas fa-bars"></i>
+                <span style="margin-left: 12px;">Collapse</span>
+            </button>
+
+            <button onclick="window.shutdownDashboard()" class="md-btn md-btn-text" title="Shutdown"
+                style="width: 100%; margin-top: 8px; color: var(--md-sys-color-error); justify-content: flex-start;">
+                <i class="fas fa-power-off"></i> <span style="margin-left: 12px;">Shutdown</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="md-main-content">
+
+        <!-- Top App Bar -->
+        <header class="md-top-app-bar" id="top-app-bar">
+            <div style="display: flex; align-items: center; gap: 16px;">
+                <button class="md-icon-btn" onclick="toggleDrawer()" id="mobile-menu-btn" style="display: none;">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div class="md-app-bar-title" id="page-title">Overview</div>
+            </div>
+
+            <div class="md-app-bar-actions">
+                <!-- Connection Status -->
+                <div id="connection-status" class="md-chip"
+                    style="background-color: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container);">
+                    <i class="fas fa-wifi"></i>
+                    <span id="connection-text" style="font-weight: 500;">Disconnected</span>
+                </div>
+
+                <!-- Connect Button -->
+                <button id="connect-btn" class="md-btn md-btn-tonal" onclick="window.connectIBKR()"
+                    style="height: 32px; font-size: 0.875rem;">
+                    <i class="fas fa-plug"></i> <span id="connect-btn-text">Connect to IBKR</span>
+                </button>
+
+                <!-- Net Worth Pill -->
+                <div class="md-chip active"
+                    style="background-color: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                    <i class="fas fa-wallet"></i>
+                    <span id="total-net-worth" style="font-family: monospace; font-weight: 700;">Loading...</span>
+                </div>
+
+                <button class="md-icon-btn" title="Toggle Theme" id="theme-toggle-btn">
+                    <i class="fas fa-moon"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Scrollable Content -->
+        <div class="md-grid" id="main-grid">
+
+            <!-- VIEW: OVERVIEW (Default) -->
+            <div id="section-overview" class="view-section md-full-width" style="display: contents;">
+
+                <!-- AI Analysis -->
+
+
+                <!-- Key Metrics Cards -->
+                <div class="md-card filled"
+                    style="background-color: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                    <div style="font-size: 14px; opacity: 0.8;">Total Portfolio Value</div>
+                    <div id="overview-total-value" style="font-size: 24px; font-weight: 700; margin-top: 4px;">CHF 0.00
+                    </div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size: 14px; color: var(--md-sys-color-on-surface-variant);">IBKR Value</div>
+                    <div id="overview-ibkr-value" style="font-size: 24px; font-weight: 700; margin-top: 4px;">CHF 0.00
+                    </div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size: 14px; color: var(--md-sys-color-on-surface-variant);">Manual Assets</div>
+                    <div id="overview-manual-value" style="font-size: 24px; font-weight: 700; margin-top: 4px;">CHF 0.00
+                    </div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size: 14px; color: var(--md-sys-color-on-surface-variant);">Invested Value</div>
+                    <div id="overview-invested-value" style="font-size: 24px; font-weight: 700; margin-top: 4px;">CHF
+                        0.00</div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size: 14px; color: var(--md-sys-color-on-surface-variant);">Unrealized P&L</div>
+                    <div id="unrealized-pnl" class="text-profit"
+                        style="font-size: 24px; font-weight: 700; margin-top: 4px;">CHF 0.00</div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size: 14px; color: var(--md-sys-color-on-surface-variant);">Daily P&L</div>
+                    <div id="daily-pnl" class="text-profit" style="font-size: 24px; font-weight: 700; margin-top: 4px;">
+                        CHF 0.00</div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size: 14px; color: var(--md-sys-color-on-surface-variant);">Cash Available</div>
+                    <div id="total-cash" style="font-size: 24px; font-weight: 700; margin-top: 4px;">CHF 0.00</div>
+                </div>
+
+                <!-- SPLIT ROW: News & Chart -->
+                <div class="md-full-width"
+                    style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 24px;">
+
+                    <!-- Market News -->
+                    <div class="md-card elevated" style="height: 100%; display: flex; flex-direction: column;">
+                        <div class="md-card-header">
+                            <div class="md-card-title">
+                                <i class="fas fa-newspaper" style="color: var(--md-sys-color-primary);"></i> Market News
+                            </div>
+                            <button id="refresh-news-btn" class="md-icon-btn"><i class="fas fa-sync-alt"></i></button>
+                        </div>
+                        <div id="news-container" style="flex: 1; overflow-y: auto; max-height: 350px;">
+                            <div class="text-center" style="color: var(--md-sys-color-outline);">Loading news...</div>
+                        </div>
+                    </div>
+
+                    <!-- Performance Chart -->
+                    <div class="md-card elevated" style="height: 100%; display: flex; flex-direction: column;">
+                        <div class="md-card-header">
+                            <div class="md-card-title">
+                                <i class="fas fa-chart-line" style="color: var(--md-sys-color-primary);"></i> Portfolio
+                                Performance
+                            </div>
+                            <div class="md-app-bar-actions">
+
+                                <select id="chart-interval" class="md-select-chip"
+                                    onchange="updateChartInterval(this.value)"
+                                    style="height: 28px; font-size: 0.75rem; padding: 0 24px 0 8px;">
+                                    <option value="daily">Daily</option>
+                                    <option value="monthly" selected>Monthly</option>
+                                </select>
+                                <button id="reset-chart-btn" class="md-icon-btn" title="Reset Chart"><i
+                                        class="fas fa-undo"></i></button>
+                            </div>
+                        </div>
+                        <div
+                            style="position: relative; flex: 1; height: 100%; min-height: 0; width: 100%; overflow: hidden;">
+                            <canvas id="performance-chart"
+                                style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- VIEW: POSITIONS -->
+            <div id="section-positions" class="view-section md-full-width" style="display: none;">
+                <div class="md-card elevated">
+                    <div class="md-card-header">
+                        <div class="md-card-title"><i class="fas fa-list"></i> Portfolio Positions</div>
+                    </div>
+                    <!-- Summary Metrics -->
+                    <div
+                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
+                        <div style="text-align: center;">
+                            <div style="font-size: 12px; color: var(--md-sys-color-outline);">Total Invested</div>
+                            <div id="summary-cost-basis" style="font-size: 18px; font-weight: 700;">Loading...</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 12px; color: var(--md-sys-color-outline);">Current Value</div>
+                            <div id="summary-market-value" style="font-size: 18px; font-weight: 700;">Loading...</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 12px; color: var(--md-sys-color-outline);">Total P&L</div>
+                            <div id="summary-pnl" style="font-size: 18px; font-weight: 700;">Loading...</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 12px; color: var(--md-sys-color-outline);">Return %</div>
+                            <div id="summary-return-pct" style="font-size: 18px; font-weight: 700;">Loading...</div>
+                        </div>
+                    </div>
+
+                    <div id="positions-grid"
+                        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px;">
+                        <!-- Positions populated by JS -->
+                        <div style="padding: 24px; text-align: center; color: var(--md-sys-color-outline);">
+                            Connecting to IBKR...
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: MANUAL ASSETS -->
+            <div id="section-manual-assets" class="view-section md-full-width" style="display: none;">
+                <div class="md-grid" style="padding: 0;">
+                    <!-- Asset Form -->
+                    <div class="md-card elevated" style="grid-column: span 1;">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-plus-circle"></i> Add Asset</div>
+                        </div>
+                        <form id="add-asset-form">
+                            <div style="display: grid; gap: 16px;">
+                                <input type="text" name="name" class="md-input-field" placeholder="Asset Name" required>
+
+                                <select name="institution" class="md-input-field">
+                                    <option value="Wise">Wise</option>
+                                    <option value="VIAC">VIAC</option>
+                                    <option value="UBS">UBS</option>
+                                    <option value="Revolut">Revolut</option>
+                                    <option value="Indian Bank">Indian Bank</option>
+                                    <option value="Other">Other</option>
+                                </select>
+
+                                <select name="category" class="md-input-field">
+                                    <option value="cash">Liquid Cash</option>
+                                    <option value="pension_pillar_3a">Pension (Pillar 3a)</option>
+                                    <option value="investment">Investment/Stock</option>
+                                    <option value="real_estate">Real Estate</option>
+                                    <option value="other">Other</option>
+                                </select>
+
+                                <select name="currency" class="md-input-field">
+                                    <option value="CHF">CHF</option>
+                                    <option value="USD">USD</option>
+                                    <option value="EUR">EUR</option>
+                                    <option value="GBP">GBP</option>
+                                    <option value="INR">INR</option>
+                                </select>
+
+                                <input type="number" name="balance" class="md-input-field" step="0.01"
+                                    placeholder="Balance (0.00)" required>
+
+                                <button type="submit" class="md-btn md-btn-filled" style="width: 100%;">
+                                    <i class="fas fa-save"></i> Save Asset
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Assets List -->
+                    <div class="md-card elevated" style="grid-column: span 2;">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-wallet"></i> Your Assets</div>
+                            <button onclick="loadManualAssets()" class="md-icon-btn"><i
+                                    class="fas fa-sync-alt"></i></button>
+                        </div>
+                        <div style="overflow-x: auto;">
+                            <table style="width: 100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr
+                                        style="border-bottom: 1px solid var(--md-sys-color-outline-variant); text-align: left;">
+                                        <th style="padding: 12px;">Name</th>
+                                        <th style="padding: 12px;">Institution</th>
+                                        <th style="padding: 12px;">Category</th>
+                                        <th style="padding: 12px;">Value (CHF)</th>
+                                        <th style="padding: 12px;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="assets-table-body">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: REMITTANCE -->
+            <div id="section-remittance" class="view-section md-full-width" style="display: none;">
+                <div class="md-grid" style="padding: 0;">
+                    <!-- Summary Cards -->
+                    <div class="md-card filled">
+                        <div style="font-size: 12px; color: var(--md-sys-color-on-surface-variant);">Total Remitted
+                            (YTD)</div>
+                        <div id="remittance-total-chf" style="font-size: 20px; font-weight: 700;">CHF 0.00</div>
+                        <div id="remittance-total-inr" style="font-size: 14px; color: var(--md-sys-color-outline);">₹
+                            0.00</div>
+                    </div>
+                    <div class="md-card filled">
+                        <div style="font-size: 12px; color: var(--md-sys-color-on-surface-variant);">House Fund</div>
+                        <div id="remittance-house-fund" class="text-profit" style="font-size: 20px; font-weight: 700;">
+                            CHF 0.00</div>
+                    </div>
+
+                    <!-- Add Form -->
+                    <div class="md-card elevated" style="grid-column: span 1;">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-paper-plane"></i> New Transfer</div>
+                        </div>
+                        <form id="add-remittance-form">
+                            <div style="display: grid; gap: 12px;">
+                                <input type="date" name="date" class="md-input-field" required>
+                                <input type="number" name="amount_chf" id="remit-amount-chf" class="md-input-field"
+                                    placeholder="Amount (CHF)" step="0.01" required>
+                                <input type="number" name="rate" id="remit-rate" class="md-input-field" value="92.50"
+                                    step="0.01" required placeholder="Rate">
+
+                                <select name="category" class="md-input-field">
+                                    <option value="invest_house">🏠 NRE House Fund</option>
+                                    <option value="family_support">👨‍👩‍👧 Family Support</option>
+                                    <option value="savings">💰 General Savings</option>
+                                </select>
+
+                                <button type="submit" class="md-btn md-btn-filled">Record</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- History Table -->
+                    <div class="md-card elevated" style="grid-column: span 2;">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-history"></i> History</div>
+                        </div>
+                        <div style="overflow-x: auto;">
+                            <table style="width: 100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr
+                                        style="border-bottom: 1px solid var(--md-sys-color-outline-variant); text-align: left;">
+                                        <th style="padding: 12px;">Date</th>
+                                        <th style="padding: 12px;">Category</th>
+                                        <th style="padding: 12px;">Amount (CHF)</th>
+                                        <th style="padding: 12px;">INR</th>
+                                        <th style="padding: 12px;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="remittance-table-body"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: ANALYTICS -->
+            <div id="section-analytics" class="view-section md-full-width" style="display: none;">
+                <div class="md-card elevated" style="overflow: hidden; padding: 0;">
+                    <div class="md-card-header"
+                        style="background-color: var(--md-sys-color-surface-container-low); padding: 12px 24px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                            <div class="md-card-title" style="margin: 0;"><i class="fas fa-table"></i> Portfolio
+                                Analytics</div>
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <div style="font-size: 0.8rem; color: var(--md-sys-color-outline);">
+                                    <span id="analytics-count">0</span> Positions
+                                </div>
+                                <button
+                                    onclick="window.socket.emit('request_data_update'); console.log('🔄 Manually requested data update');"
+                                    class="md-icon-btn" title="Refresh Data"
+                                    style="background: var(--md-sys-color-surface); width: 32px; height: 32px;">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table class="md-data-table"
+                            style="width: 100%; border-collapse: collapse; white-space: nowrap;">
+                            <thead>
+                                <tr
+                                    style="background-color: var(--md-sys-color-surface-container); border-bottom: 2px solid var(--md-sys-color-outline-variant);">
+                                    <th style="padding: 12px 16px; text-align: left;">Financial Instrument</th>
+                                    <th style="padding: 12px 16px; text-align: left;">Company Name</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Position</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Last</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Change %</th>
+                                    <th style="padding: 12px 16px; text-align: center; width: 120px;">Trend (30d)</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Daily P&L</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Avg Price</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Cost Basis</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Market Value</th>
+                                    <th style="padding: 12px 16px; text-align: right;">Unrealized P&L</th>
+                                </tr>
+                            </thead>
+                            <tbody id="analytics-table-body-v2">
+                                <!-- Populated by JS -->
+                                <tr>
+                                    <td colspan="11" style="text-align: center; padding: 24px;">Loading data...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: AI ANALYSIS -->
+            <div id="section-ai-analysis" class="view-section md-full-width" style="display: none;">
+                <div class="md-grid" style="padding: 0;">
+                    <div class="md-full-width" style="grid-column: 1 / -1; margin-bottom: 24px;">
+                        <div class="md-card elevated" style="border-left: 4px solid var(--md-sys-color-primary);">
+                            <div class="md-card-header"
+                                style="border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 16px;">
+                                <div class="md-card-title">
+                                    <i class="fas fa-robot" style="color: var(--md-sys-color-primary);"></i> AI Wealth
+                                    Analysis
+                                    <span id="ai-status-badge" class="md-chip"
+                                        style="margin-left: 12px; font-size: 0.75rem; background-color: var(--md-sys-color-surface-variant); color: var(--md-sys-color-on-surface-variant); display: inline-flex; align-items: center; gap: 6px;">
+                                        <i class="fas fa-circle" style="font-size: 8px;"></i> Standby
+                                    </span>
+                                </div>
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <select id="ai-model-selector" class="md-select-chip">
+                                        <option value="gemini-3.1-flash-lite-preview" selected>Gemini 3.1 Flash Lite ✓
+                                        </option>
+                                        <option value="gemini-3-flash-preview">Gemini 3.0 Flash</option>
+                                        <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                                        <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+                                        <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (Paid)</option>
+                                        <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+                                        <option value="claude-opus-4-7">Claude Opus 4.7</option>
+                                        <option value="claude-haiku-4-6">Claude Haiku 4.6</option>
+                                    </select>
+                                    <button id="refresh-ai-btn" class="md-btn md-btn-tonal" style="height: 32px;">
+                                        <i class="fas fa-sync-alt"></i> Refresh
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="ai-summary-container"></div>
+
+                            <div id="investment-recommendations-container-home" style="margin-top: 16px;">
+                                <div style="text-align: center; color: var(--md-sys-color-outline); padding: 40px;">
+                                    <i class="fas fa-robot"
+                                        style="font-size: 32px; margin-bottom: 12px; opacity: 0.5;"></i>
+                                    <p>Ready to analyze wealth.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- VIEW: PORTFOLIO EVALUATION -->
+            <div id="section-portfolio-evaluation" class="view-section md-full-width" style="display: none;">
+                <div class="md-grid" style="padding: 0;">
+                    <div class="md-full-width" style="grid-column: 1 / -1; margin-bottom: 24px;">
+                        <div class="md-card elevated" style="border-left: 4px solid var(--md-sys-color-tertiary);">
+                            <div class="md-card-header"
+                                style="border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 16px;">
+                                <div class="md-card-title">
+                                    <i class="fas fa-file-invoice-dollar"
+                                        style="color: var(--md-sys-color-tertiary);"></i> Deep Portfolio Evaluation
+                                    <span id="eval-status-badge" class="md-chip"
+                                        style="margin-left: 12px; font-size: 0.75rem; background-color: var(--md-sys-color-surface-variant); color: var(--md-sys-color-on-surface-variant); display: inline-flex; align-items: center; gap: 6px;">
+                                        <i class="fas fa-circle" style="font-size: 8px;"></i> Standby
+                                    </span>
+                                </div>
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <button class="md-icon-btn"
+                                        onclick="document.getElementById('evaluation-help-modal').style.display='flex'"
+                                        title="What is this?">
+                                        <i class="fas fa-question-circle"></i>
+                                    </button>
+                                    <select id="eval-ai-model-selector" class="md-select-chip">
+                                        <option value="gemini-3.1-flash-lite-preview" selected>Gemini 3.1 Flash Lite ✓
+                                        </option>
+                                        <option value="gemini-3-flash-preview">Gemini 3.0 Flash</option>
+                                        <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                                        <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+                                        <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (Paid)</option>
+                                        <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+                                        <option value="claude-opus-4-7">Claude Opus 4.7</option>
+                                        <option value="claude-haiku-4-6">Claude Haiku 4.6</option>
+                                    </select>
+                                    <button id="refresh-eval-btn" class="md-btn md-btn-filled" style="height: 32px;">
+                                        <i class="fas fa-magic"></i> Generate Report
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Overall Score Banner -->
+                            <div id="eval-score-banner"
+                                style="display: none; padding: 24px; text-align: center; border-bottom: 1px solid var(--md-sys-color-outline-variant); background-color: var(--md-sys-color-surface-container-low);">
+                                <div style="font-size: 14px; color: var(--md-sys-color-outline);">Overall Portfolio
+                                    Health</div>
+                                <div id="eval-overall-score"
+                                    style="font-size: 48px; font-weight: 700; display: flex; align-items: baseline; justify-content: center; gap: 4px;">
+                                    <span>--</span>
+                                    <span
+                                        style="font-size: 24px; color: var(--md-sys-color-outline); font-weight: 400;">/100</span>
+                                </div>
+                                <div id="eval-executive-summary"
+                                    style="margin-top: 12px; max-width: 800px; margin-inline: auto; font-style: italic; color: var(--md-sys-color-on-surface);">
+                                </div>
+                            </div>
+
+                            <!-- Markdown Content -->
+                            <div id="eval-report-content" class="md-prose"
+                                style="padding: 32px 24px; max-width: 900px; margin: 0 auto; line-height: 1.6;">
+                                <div style="text-align: center; color: var(--md-sys-color-outline); padding: 40px;">
+                                    <i class="fas fa-file-invoice-dollar"
+                                        style="font-size: 32px; margin-bottom: 12px; opacity: 0.5;"></i>
+                                    <p>Ready to generate deep evaluation report.</p>
+                                    <p style="font-size: 0.85em; margin-top: 8px; opacity: 0.8;">This will analyze asset
+                                        allocation, concentration risk, and Swiss tax efficiency.</p>
+                                </div>
+                            </div>
+
+                            <!-- Interactive Chat Overlay/Panel -->
+                            <div id="eval-chat-section"
+                                style="display: none; border-top: 1px solid var(--md-sys-color-outline-variant); padding: 24px;">
+                                <div
+                                    style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+                                    <h3 style="margin: 0; font-size: 1.1rem; color: var(--md-sys-color-on-surface);"><i
+                                            class="fas fa-comments" style="color: var(--md-sys-color-tertiary);"></i>
+                                        Ask a Follow-up Question</h3>
+                                    <button class="md-icon-btn"
+                                        onclick="document.getElementById('eval-chat-messages').innerHTML=''"
+                                        title="Clear Chat History">
+                                        <i class="fas fa-trash-alt" style="font-size: 0.85rem;"></i>
+                                    </button>
+                                </div>
+
+                                <div id="eval-chat-messages"
+                                    style="max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding: 16px; background: var(--md-sys-color-surface-container-lowest); border-radius: 12px; border: 1px solid var(--md-sys-color-outline-variant);">
+                                    <!-- Messages will be injected here -->
+                                </div>
+
+                                <div style="display: flex; gap: 8px;">
+                                    <input type="text" id="eval-chat-input" class="md-input-field"
+                                        placeholder="E.g., Which Swiss ETF should I buy instead?" style="flex: 1;"
+                                        onkeypress="if(event.key === 'Enter') sendEvaluationChat()">
+                                    <button id="eval-chat-send-btn" class="md-btn md-btn-filled"
+                                        onclick="sendEvaluationChat()"
+                                        style="background-color: var(--md-sys-color-tertiary); color: var(--md-sys-color-on-tertiary);">
+                                        <i class="fas fa-paper-plane"></i> Send
+                                    </button>
+                                </div>
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- VIEW: ACTIONS -->
+            <div id="section-actions" class="view-section md-full-width" style="display: none;">
+                <div class="md-grid" style="padding: 0;">
+                    <!-- Summary Cards -->
+                    <div class="md-card filled"
+                        style="background-color: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container);">
+                        <div style="font-size: 12px; opacity: 0.8;">Pending</div>
+                        <div id="actions-pending-count" style="font-size: 28px; font-weight: 700;">0</div>
+                    </div>
+                    <div class="md-card filled"
+                        style="background-color: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container);">
+                        <div style="font-size: 12px; opacity: 0.8;">In Progress</div>
+                        <div id="actions-inprogress-count" style="font-size: 28px; font-weight: 700;">0</div>
+                    </div>
+                    <div class="md-card filled"
+                        style="background-color: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <div style="font-size: 12px; opacity: 0.8;">Completed</div>
+                        <div id="actions-completed-count" style="font-size: 28px; font-weight: 700;">0</div>
+                    </div>
+
+                    <!-- Main Actions Card -->
+                    <div class="md-card elevated md-full-width" style="grid-column: 1 / -1;">
+                        <div class="md-card-header">
+                            <div class="md-card-title">
+                                <i class="fas fa-tasks" style="color: var(--md-sys-color-primary);"></i> Action
+                                Items
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <button id="refresh-actions-btn" class="md-btn md-btn-tonal" style="height: 32px;"
+                                    onclick="loadActionItems()">
+                                    <i class="fas fa-sync-alt"></i> Refresh
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Filter Tabs -->
+                        <div class="action-tabs"
+                            style="display: flex; gap: 8px; padding: 0 24px 16px; flex-wrap: wrap;">
+                            <button class="md-chip action-tab active" data-filter="all"
+                                onclick="filterActionItems('all', this)">All</button>
+                            <button class="md-chip action-tab" data-filter="immediate"
+                                onclick="filterActionItems('immediate', this)">
+                                <span
+                                    style="width: 8px; height: 8px; border-radius: 50%; background: var(--md-sys-color-error); margin-right: 6px;"></span>
+                                Immediate
+                            </button>
+                            <button class="md-chip action-tab" data-filter="short_term"
+                                onclick="filterActionItems('short_term', this)">
+                                <span
+                                    style="width: 8px; height: 8px; border-radius: 50%; background: var(--md-sys-color-tertiary); margin-right: 6px;"></span>
+                                Short-term
+                            </button>
+                            <button class="md-chip action-tab" data-filter="medium_term"
+                                onclick="filterActionItems('medium_term', this)">
+                                <span
+                                    style="width: 8px; height: 8px; border-radius: 50%; background: var(--md-sys-color-primary); margin-right: 6px;"></span>
+                                Medium-term
+                            </button>
+                            <button class="md-chip action-tab" data-filter="completed"
+                                onclick="filterActionItems('completed', this)">
+                                <i class="fas fa-check" style="margin-right: 6px; font-size: 10px;"></i>
+                                Completed
+                            </button>
+                        </div>
+
+                        <!-- Action Items List -->
+                        <div id="action-items-container" style="padding: 0 24px 24px;">
+                            <div style="text-align: center; color: var(--md-sys-color-outline); padding: 40px;">
+                                <i class="fas fa-spinner fa-spin" style="font-size: 24px; margin-bottom: 12px;"></i>
+                                <p>Loading action items...</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: POSITION CHAT -->
+            <div id="section-position-chat" class="view-section md-full-width" style="display: none;">
+                <div class="md-grid" style="padding: 0;">
+
+                    <!-- Header Card -->
+                    <div class="md-card elevated md-full-width"
+                        style="grid-column: 1 / -1; border-left: 4px solid var(--md-sys-color-secondary);">
+                        <div class="md-card-header"
+                            style="border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 16px;">
+                            <div class="md-card-title">
+                                <i class="fas fa-comments" style="color: var(--md-sys-color-secondary);"></i> Position
+                                Chat
+                                <span id="pos-chat-status-badge" class="md-chip"
+                                    style="margin-left: 12px; font-size: 0.75rem; background-color: var(--md-sys-color-surface-variant); color: var(--md-sys-color-on-surface-variant); display: inline-flex; align-items: center; gap: 6px;">
+                                    <i class="fas fa-circle" style="font-size: 8px;"></i> Ready
+                                </span>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <!-- Position Selector -->
+                                <select id="pos-chat-position-selector" class="md-select-chip"
+                                    onchange="onPositionSelected(this.value)" style="min-width: 160px;">
+                                    <option value="">Select a position...</option>
+                                </select>
+                                <!-- Model Selector -->
+                                <select id="pos-chat-model-selector" class="md-select-chip">
+                                    <option value="gemini-3.1-flash-lite-preview" selected>Gemini 3.1 Flash Lite ✓
+                                    </option>
+                                    <option value="gemini-3-flash-preview">Gemini 3.0 Flash</option>
+                                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                                    <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+                                    <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (Paid)</option>
+                                    <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+                                    <option value="claude-opus-4-7">Claude Opus 4.7</option>
+                                    <option value="claude-haiku-4-6">Claude Haiku 4.6</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Position Info Panel -->
+                        <div id="pos-chat-info-panel"
+                            style="display: none; padding: 16px 24px; background: var(--md-sys-color-surface-container-low); border-bottom: 1px solid var(--md-sys-color-outline-variant);">
+                            <div
+                                style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; align-items: center;">
+                                <div>
+                                    <div id="pos-chat-ticker-badge"
+                                        style="font-size: 1.4rem; font-weight: 700; font-family: monospace; color: var(--md-sys-color-secondary);">
+                                        --</div>
+                                    <div id="pos-chat-full-name"
+                                        style="font-size: 0.8rem; color: var(--md-sys-color-outline); margin-top: 2px;">
+                                        --</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="font-size: 11px; color: var(--md-sys-color-outline);">Market Value</div>
+                                    <div id="pos-chat-value"
+                                        style="font-size: 1rem; font-weight: 600; margin-top: 2px;">CHF --</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="font-size: 11px; color: var(--md-sys-color-outline);">Unrealized P&L
+                                    </div>
+                                    <div id="pos-chat-pnl" style="font-size: 1rem; font-weight: 600; margin-top: 2px;">
+                                        CHF --</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="font-size: 11px; color: var(--md-sys-color-outline);">Avg Cost</div>
+                                    <div id="pos-chat-cost" style="font-size: 1rem; font-weight: 600; margin-top: 2px;">
+                                        CHF --</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="font-size: 11px; color: var(--md-sys-color-outline);">Portfolio Weight
+                                    </div>
+                                    <div id="pos-chat-weight"
+                                        style="font-size: 1rem; font-weight: 600; margin-top: 2px;">--%</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="font-size: 11px; color: var(--md-sys-color-outline);">Quantity</div>
+                                    <div id="pos-chat-qty" style="font-size: 1rem; font-weight: 600; margin-top: 2px;">
+                                        --</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Empty State -->
+                        <div id="pos-chat-empty-state"
+                            style="text-align: center; padding: 48px; color: var(--md-sys-color-outline);">
+                            <i class="fas fa-hand-pointer"
+                                style="font-size: 32px; margin-bottom: 12px; opacity: 0.5;"></i>
+                            <p style="margin: 0; font-size: 1rem;">Select a position from the dropdown above to start
+                                chatting about it.</p>
+                            <p style="margin: 8px 0 0; font-size: 0.85rem; opacity: 0.7;">Ask about recent events,
+                                performance, fundamentals, or how it fits your portfolio.</p>
+                        </div>
+
+                        <!-- Chat Area (hidden until position selected) -->
+                        <div id="pos-chat-area" style="display: none; padding: 24px;">
+                            <!-- Suggested Prompts -->
+                            <div id="pos-chat-suggestions"
+                                style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;">
+                                <button class="md-chip"
+                                    onclick="sendPositionChatSuggestion('What are recent news and events for this position?')"
+                                    style="cursor: pointer; font-size: 0.8rem;">
+                                    <i class="fas fa-newspaper"></i> Recent events
+                                </button>
+                                <button class="md-chip"
+                                    onclick="sendPositionChatSuggestion('How is this position performing vs. my cost basis?')"
+                                    style="cursor: pointer; font-size: 0.8rem;">
+                                    <i class="fas fa-chart-line"></i> Performance vs cost
+                                </button>
+                                <button class="md-chip"
+                                    onclick="sendPositionChatSuggestion('What does this company do and what are its main risks?')"
+                                    style="cursor: pointer; font-size: 0.8rem;">
+                                    <i class="fas fa-building"></i> Company overview
+                                </button>
+                                <button class="md-chip"
+                                    onclick="sendPositionChatSuggestion('How does this position fit my overall portfolio strategy?')"
+                                    style="cursor: pointer; font-size: 0.8rem;">
+                                    <i class="fas fa-balance-scale"></i> Portfolio fit
+                                </button>
+                            </div>
+
+                            <!-- Messages -->
+                            <div id="pos-chat-messages"
+                                style="max-height: 450px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding: 16px;
+                                       background: var(--md-sys-color-surface-container-lowest); border-radius: 12px; border: 1px solid var(--md-sys-color-outline-variant);">
+                                <!-- Messages injected here -->
+                            </div>
+
+                            <!-- Input Row -->
+                            <div style="display: flex; gap: 8px;">
+                                <input type="text" id="pos-chat-input" class="md-input-field"
+                                    placeholder="Ask about this position..." style="flex: 1;"
+                                    onkeypress="if(event.key === 'Enter') sendPositionChat()">
+                                <button id="pos-chat-send-btn" class="md-btn md-btn-filled" onclick="sendPositionChat()"
+                                    style="background-color: var(--md-sys-color-secondary); color: var(--md-sys-color-on-secondary);">
+                                    <i class="fas fa-paper-plane"></i> Send
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scripts -->
+            <script src="{{ url_for('static', filename='js/dashboard_v2.js') }}?v=2.3"></script>
+            <script src="{{ url_for('static', filename='js/debug_analytics.js') }}?v=2.0"></script>
+            <script>
+                function toggleDrawer() {
+                    document.getElementById('nav-drawer').classList.toggle('open');
+                }
+
+                function showSection(sectionId) {
+                    // Update Title
+                    const titles = {
+                        'overview': 'Overview',
+                        'positions': 'Portfolio Positions',
+                        'analytics': 'Deep Analytics',
+                        'manual-assets': 'Manual Assets',
+                        'remittance': 'Remittance Tracker',
+                        'ai-analysis': 'AI Insights',
+                        'portfolio-evaluation': 'Deep Portfolio Evaluation',
+                        'actions': 'Action Items',
+                        'position-chat': 'Position Chat'
+                    };
+                    document.getElementById('page-title').textContent = titles[sectionId] || 'Dashboard';
+
+                    // Update Nav Active State
+                    document.querySelectorAll('.md-nav-item').forEach(el => el.classList.remove('active'));
+                    const activeNav = document.querySelector(`.md-nav-item[onclick="showSection('${sectionId}')"]`);
+                    if (activeNav) activeNav.classList.add('active');
+
+                    // Toggle Sections
+                    // We need to implement logic to hide/show specific containers within md-grid
+                    // For now, since we haven't implemented the other sections fully, this is a placeholder.
+                    // In a real SPA, we'd have <div id="section-overview">, <div id="section-positions"> etc.
+
+                    const sections = document.querySelectorAll('.view-section');
+                    sections.forEach(s => s.style.display = 'none');
+
+                    const target = document.getElementById('section-' + sectionId);
+                    if (target) {
+                        target.style.display = 'contents'; // Use contents to keep grid layout or 'block' if wrapped
+                        // Actually 'contents' allows children to participate in the parent grid, which is perfect for Overview
+                        // For others which might be a single card, 'block' or 'grid' might be better. 
+                        // Let's standarize: if the section is a wrapper around grid items, use 'contents'.
+                        // If it's a single page container, use 'block'.
+                        if (sectionId === 'overview') target.style.display = 'contents';
+                        else target.style.display = 'block';
+                    }
+                }
+
+                // Init
+                // showSection('overview'); // Default
+            </script>
+</body>
+
+</html>

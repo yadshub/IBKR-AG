@@ -1,0 +1,162 @@
+/* Main Style Entry Point */
+
+@import 'variables.css';
+@import 'layout.css';
+@import 'components.css';
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+/* Utility / Override Helpers */
+
+.text-profit {
+    color: var(--color-profit) !important;
+}
+
+.text-loss {
+    color: var(--color-loss) !important;
+}
+
+.bg-profit {
+    background-color: var(--color-profit-bg) !important;
+}
+
+.bg-loss {
+    background-color: var(--color-loss-bg) !important;
+}
+
+/* Explicit Overrides for Robustness (Fixes "Partial Toggle" issues) */
+body.dark-theme {
+    background-color: #1C1B1F !important;
+    color: #E6E1E5 !important;
+}
+
+body.dark-theme .md-card {
+    background-color: #2b2930 !important;
+    /* Slightly lighter surface for cards in dark mode */
+    border-color: #49454F !important;
+}
+
+body.dark-theme .md-nav-drawer {
+    background-color: #1C1B1F !important;
+    border-right-color: #49454F !important;
+}
+
+.fw-bold {
+    font-weight: 700;
+}
+
+.text-center {
+    text-align: center;
+}
+
+/* Custom Scrollbar for Webkit */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--md-sys-color-outline-variant);
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+    transition: background 0.3s;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--md-sys-color-outline);
+    background-clip: content-box;
+}
+
+/* Firefox Support */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--md-sys-color-outline-variant) transparent;
+}
+
+/* M3 Chips */
+.md-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 8px;
+    background-color: var(--md-sys-color-surface-variant);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.875rem;
+    font-weight: 500;
+    border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.md-chip.active {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    border: none;
+}
+
+/* Navigation Badge */
+.md-nav-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background-color: var(--md-sys-color-error);
+    color: var(--md-sys-color-on-error);
+    font-size: 0.7rem;
+    font-weight: 700;
+    margin-left: auto;
+}
+
+/* Action Tabs */
+.action-tab {
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.action-tab:hover {
+    background-color: var(--md-sys-color-surface-container-high);
+}
+
+.action-tab.active {
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+    border-color: var(--md-sys-color-primary);
+}
+
+/* Action Items */
+.action-item {
+    background-color: var(--md-sys-color-surface);
+    transition: all 0.2s ease;
+}
+
+.action-item:hover {
+    background-color: var(--md-sys-color-surface-container-low);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.action-item.in-progress {
+    border-left: 4px solid var(--md-sys-color-tertiary);
+}
+
+.action-item.completed {
+    border-left: 4px solid var(--md-sys-color-primary);
+}
+
+/* Dark theme adjustments for action items */
+body.dark-theme .action-item {
+    background-color: var(--md-sys-color-surface-container);
+}
+
+body.dark-theme .action-item:hover {
+    background-color: var(--md-sys-color-surface-container-high);
+}

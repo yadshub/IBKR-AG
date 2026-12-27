@@ -1,0 +1,395 @@
+/* Material Design 3 Components */
+
+/* --- Card --- */
+.md-card {
+    background-color: var(--md-sys-color-surface);
+    border-radius: var(--md-sys-shape-corner-medium);
+    /* 12px */
+    padding: 24px;
+    /* Outlined Card style (default for dashboard visibility) */
+    border: 1px solid var(--md-sys-color-outline-variant);
+    /* No shadow by default for outlined, but flexible */
+    transition: box-shadow 0.2s, transform 0.2s;
+    display: flex;
+    flex-direction: column;
+}
+
+.md-card.elevated {
+    border: none;
+    box-shadow: var(--md-sys-elevation-level-1);
+    background-color: var(--md-sys-color-surface-container-low);
+    /* slightly tinted */
+}
+
+.md-card.filled {
+    background-color: var(--md-sys-color-surface-variant);
+    border: none;
+}
+
+.md-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.md-card-title {
+    font-size: var(--md-sys-typescale-title-medium-size);
+    font-weight: 500;
+    color: var(--md-sys-color-on-surface);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* --- Buttons --- */
+.md-btn {
+    height: 40px;
+    padding: 0 24px;
+    border-radius: 20px;
+    /* Fully rounded */
+    font-size: var(--md-sys-typescale-body-large-size);
+    /* 14px/16px */
+    font-weight: 500;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: background-color 0.2s, box-shadow 0.2s;
+    text-decoration: none;
+}
+
+/* Filled Button (Primary action) */
+.md-btn-filled {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+}
+
+.md-btn-filled:hover {
+    box-shadow: var(--md-sys-elevation-level-1);
+    opacity: 0.92;
+}
+
+/* Tonal Button (Secondary action) */
+.md-btn-tonal {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+}
+
+.md-btn-tonal:hover {
+    box-shadow: var(--md-sys-elevation-level-1);
+    opacity: 0.92;
+}
+
+/* Outlined Button */
+.md-btn-outlined {
+    background-color: transparent;
+    border: 1px solid var(--md-sys-color-outline);
+    color: var(--md-sys-color-primary);
+}
+
+.md-btn-outlined:hover {
+    background-color: rgba(103, 80, 164, 0.08);
+    /* Primary with opacity */
+}
+
+/* Icon Button (Standard) */
+.md-icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+}
+
+.md-icon-btn:hover {
+    background-color: rgba(73, 69, 79, 0.08);
+}
+
+/* --- Chips (Status Indicators) --- */
+.md-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 8px;
+    /* M3 suggestion implies 8px or 16px */
+    font-size: var(--md-sys-typescale-body-medium-size);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background-color: transparent;
+    color: var(--md-sys-color-on-surface);
+    gap: 8px;
+}
+
+.md-chip.active {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    border: none;
+}
+
+/* --- Inputs --- */
+.md-input-field {
+    min-height: 56px;
+    border-radius: 4px 4px 0 0;
+    background-color: var(--md-sys-color-surface-variant);
+    border: none;
+    border-bottom: 1px solid var(--md-sys-color-on-surface-variant);
+    padding: 0 16px;
+    font-size: 16px;
+    color: var(--md-sys-color-on-surface);
+    width: 100%;
+    transition: border-bottom-color 0.2s;
+}
+
+.md-input-field:focus {
+    outline: none;
+    border-bottom: 2px solid var(--md-sys-color-primary);
+}
+
+/* --- AI Specific Overrides/Helpers --- */
+.ai-recommendation-card {
+    background: var(--md-sys-color-surface-container, #F3F3FA);
+    border-left: 4px solid var(--md-sys-color-primary);
+    padding: 16px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+}
+
+/* --- Dialogs / Modals --- */
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 2000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden; /* Prevent background scroll when modal is open */
+    background-color: rgba(0, 0, 0, 0.4);
+    /* Subtle backdrop */
+    backdrop-filter: blur(8px) saturate(180%);
+    /* Glassmorphism blur */
+    animation: fadeIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.modal-content {
+    background-color: var(--md-sys-color-surface);
+    margin: 10vh auto;
+    padding: 32px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    width: 90%;
+    max-width: 550px;
+    max-height: 80vh;
+    border-radius: 28px;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.2), 0 8px 16px rgba(0, 0, 0, 0.1);
+    position: relative;
+    animation: modalSlideUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow: hidden; /* Contain children */
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 24px;
+    color: var(--md-sys-color-on-surface);
+}
+
+.modal-close {
+    background: transparent;
+    border: none;
+    font-size: 24px;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+}
+
+.modal-body {
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+    /* Enable internal scrolling */
+    overflow-x: hidden;
+    /* Disable unwanted horizontal scroll */
+    padding-right: 12px;
+    /* Space for premium scrollbar */
+}
+
+/* Animations */
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes modalSlideUp {
+    from {
+        transform: translateY(40px) scale(0.95);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateY(0) scale(1);
+        opacity: 1;
+    }
+}
+
+/* Utility for legacy JS compatibility */
+.form-group {
+    margin-bottom: 16px;
+}
+
+.form-control {
+    width: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: 12px;
+    background: var(--md-sys-color-surface-container-low);
+    color: var(--md-sys-color-on-surface);
+    font-size: 14px;
+    transition: all 0.2s ease;
+}
+
+.form-control:focus {
+    outline: none;
+    border-color: var(--md-sys-color-primary);
+    box-shadow: 0 0 0 3px var(--md-sys-color-primary-container);
+    background: var(--md-sys-color-surface);
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+/* --- Select Chips (Dropdowns) --- */
+.md-select-chip {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 32px;
+    padding: 0 36px 0 16px;
+    /* Right padding for arrow */
+    border-radius: 8px;
+    background-color: var(--md-sys-color-surface-variant);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: var(--md-sys-typescale-body-medium-size);
+    font-family: inherit;
+    border: 1px solid transparent;
+    cursor: pointer;
+
+    /* Chevron Down SVG in dark grey (#49454F - on-surface-variant-ish) */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2349454F'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 24px;
+
+    transition: all 0.2s;
+}
+
+.md-select-chip:hover {
+    background-color: var(--md-sys-color-surface-container-high);
+    box-shadow: var(--md-sys-elevation-level-1);
+}
+
+.md-select-chip:focus {
+    outline: none;
+    border-color: var(--md-sys-color-primary);
+    box-shadow: 0 0 0 2px var(--md-sys-color-secondary-container);
+}
+
+/* --- Position Cards (Portfolio) --- */
+.position-card {
+    background: var(--md-sys-color-surface-container, var(--md-sys-color-surface));
+    border-radius: 8px;
+    padding: 16px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    /* Default border */
+    border-left: 5px solid var(--md-sys-color-outline) !important;
+    transition: all 0.2s;
+    box-shadow: var(--md-sys-elevation-level-1);
+    background-color: var(--md-sys-color-surface);
+}
+
+.position-card:hover {
+    box-shadow: var(--md-sys-elevation-level-2);
+    transform: translateY(-2px);
+}
+
+.md-card.position-card.positive {
+    border-left-color: var(--color-profit) !important;
+}
+
+.md-card.position-card.negative {
+    border-left-color: var(--color-loss) !important;
+}
+
+.position-card .position-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.position-card .symbol {
+    font-weight: 700;
+    font-size: 1.1rem;
+    color: var(--md-sys-color-on-surface);
+}
+
+.position-card .position-badge {
+    font-size: 0.85rem;
+    color: var(--md-sys-color-outline);
+}
+
+.position-card .position-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    font-size: 0.85rem;
+}
+
+.position-card .metric-item {
+    display: flex;
+    flex-direction: column;
+}
+
+.position-card .metric-label {
+    color: var(--md-sys-color-outline);
+    font-size: 0.75rem;
+}
+
+.position-card .metric-value {
+    font-weight: 500;
+    color: var(--md-sys-color-on-surface);
+}
+
+.position-card .metric-value.positive {
+    color: var(--color-profit);
+}
+
+.position-card .metric-value.negative {
+    color: var(--color-loss);
+}

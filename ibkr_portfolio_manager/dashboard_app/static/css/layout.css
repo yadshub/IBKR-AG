@@ -1,0 +1,303 @@
+/* Material Design 3 Layout */
+
+body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--md-sys-typescale-display-large-font);
+    background-color: var(--md-sys-color-background);
+    color: var(--md-sys-color-on-background);
+    display: flex;
+    min-height: 100vh;
+}
+
+/* --- Navigation Drawer (Sidebar) --- */
+.md-nav-drawer {
+    width: var(--nav-drawer-width);
+    background-color: var(--md-sys-color-surface);
+    color: var(--md-sys-color-on-surface-variant);
+    height: 100vh;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+    transition: width 0.3s ease, transform 0.3s ease;
+    /* Added width transition */
+    overflow-x: hidden;
+    /* Prevent horizontal scroll during transition */
+}
+
+/* Collapsed State */
+.md-nav-drawer.collapsed {
+    width: 80px;
+    /* Mini drawer standard */
+}
+
+/* Logo Styles */
+.app-logo {
+    width: 64px;
+    /* Default size */
+    height: auto;
+    margin-bottom: 12px;
+    transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.app-logo:hover {
+    transform: scale(1.1) rotate(5deg);
+    filter: drop-shadow(0 0 12px var(--md-sys-color-primary));
+}
+
+/* Theme Adaptation for Logo */
+body.dark-theme .app-logo {
+    filter: invert(1) hue-rotate(180deg) brightness(1.2);
+    /* Invert colors and boost brightness */
+}
+
+.md-drawer-header {
+    height: auto;
+    /* Allow dynamic height with logo */
+    min-height: 120px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    white-space: nowrap;
+    /* Prevent text wrapping */
+    transition: opacity 0.2s;
+}
+
+.md-nav-drawer.collapsed .md-drawer-header {
+    padding: 24px 8px;
+    /* Reduce horizontal padding */
+    align-items: center;
+    justify-content: center;
+}
+
+.md-nav-drawer.collapsed .app-logo {
+    width: 32px;
+    /* Mini logo */
+    margin-bottom: 0;
+}
+
+.md-drawer-title,
+.md-drawer-subtitle {
+    opacity: 1;
+    transition: opacity 0.2s, display 0.2s allow-discrete;
+}
+
+.md-nav-drawer.collapsed .md-drawer-title,
+.md-nav-drawer.collapsed .md-drawer-subtitle {
+    opacity: 0;
+    display: none;
+}
+
+.md-nav-drawer.collapsed .md-drawer-title,
+.md-nav-drawer.collapsed .md-drawer-subtitle {
+    opacity: 0;
+    display: none;
+    /* Hide text completely */
+}
+
+/* Show a small logo or icon in header when collapsed? Optional. */
+/* For now, just hiding the text keeps it simple. */
+
+.md-nav-list {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.md-nav-item {
+    display: flex;
+    align-items: center;
+    height: 56px;
+    padding: 0 24px;
+    /* Standard padding */
+    border-radius: 28px;
+    cursor: pointer;
+    text-decoration: none;
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 0.2s, padding 0.3s;
+    white-space: nowrap;
+}
+
+.md-nav-drawer.collapsed .md-nav-item {
+    padding: 0;
+    justify-content: center;
+    /* Center icon */
+    width: 56px;
+    /* Circle shape */
+    margin: 0 auto;
+    /* Center in drawer */
+}
+
+.md-nav-item i {
+    margin-right: 12px;
+    font-size: 18px;
+    width: 24px;
+    /* Fixed width for alignment */
+    text-align: center;
+}
+
+.md-nav-drawer.collapsed .md-nav-item i {
+    margin-right: 0;
+    /* Remove gap */
+}
+
+.md-nav-item span {
+    opacity: 1;
+    transition: opacity 0.2s;
+}
+
+.md-nav-drawer.collapsed .md-nav-item span {
+    opacity: 0;
+    display: none;
+}
+
+.md-nav-item:hover {
+    background-color: rgba(29, 25, 43, 0.08);
+    color: var(--md-sys-color-on-surface);
+}
+
+.md-nav-item.active {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+}
+
+.md-nav-item.active i {
+    color: var(--md-sys-color-on-secondary-container);
+}
+
+/* Footer Buttons Collapse */
+.md-nav-drawer.collapsed button span {
+    display: none;
+    opacity: 0;
+}
+
+.md-nav-drawer.collapsed button {
+    justify-content: center !important;
+    padding: 0 !important;
+}
+
+.md-nav-drawer.collapsed button i {
+    margin: 0 !important;
+}
+
+/* --- Main Content Area --- */
+.md-main-content {
+    margin-left: var(--nav-drawer-width);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    transition: margin-left 0.3s ease;
+    /* Smooth content shift */
+}
+
+.md-main-content.expanded {
+    margin-left: 80px;
+    /* Match collapsed drawer width */
+}
+
+/* --- Top App Bar --- */
+.md-top-app-bar {
+    height: var(--app-bar-height);
+    background-color: var(--md-sys-color-surface);
+    color: var(--md-sys-color-on-surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    transition: box-shadow 0.2s;
+}
+
+.md-top-app-bar.scrolled {
+    background-color: var(--md-sys-color-surface-container);
+    box-shadow: var(--md-sys-elevation-level-2);
+}
+
+.md-app-bar-title {
+    font-size: var(--md-sys-typescale-title-large-size);
+    font-weight: 400;
+}
+
+.md-app-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* --- Grid Layout --- */
+.md-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 24px;
+    padding: 24px;
+}
+
+.md-full-width {
+    grid-column: 1 / -1;
+}
+
+/* --- Mobile Responsiveness --- */
+@media (max-width: 840px) {
+    .md-nav-drawer {
+        transform: translateX(-100%);
+        box-shadow: 1px 0 0 rgba(0, 0, 0, 0.1);
+        width: var(--nav-drawer-width);
+        /* Always full width on mobile slide-out */
+    }
+
+    .md-nav-drawer.collapsed {
+        width: var(--nav-drawer-width);
+        /* Reset for mobile */
+    }
+
+    .md-nav-drawer.collapsed .md-nav-item span,
+    .md-nav-drawer.collapsed .md-drawer-title,
+    .md-nav-drawer.collapsed .md-drawer-subtitle {
+        display: block;
+        /* Restore text on mobile */
+        opacity: 1;
+    }
+
+    .md-nav-drawer.collapsed .md-nav-item {
+        justify-content: flex-start;
+        padding: 0 24px;
+        width: auto;
+    }
+
+    .md-nav-drawer.collapsed .md-nav-item i {
+        margin-right: 12px;
+    }
+
+    .md-nav-drawer.open {
+        transform: translateX(0);
+        box-shadow: var(--md-sys-elevation-level-2);
+    }
+
+    .md-main-content {
+        margin-left: 0;
+    }
+
+    .md-main-content.expanded {
+        margin-left: 0;
+    }
+
+    .md-grid {
+        grid-template-columns: 1fr;
+    }
+
+    /* Hide toggle button on mobile */
+    #sidebar-toggle-btn {
+        display: none !important;
+    }
+}
