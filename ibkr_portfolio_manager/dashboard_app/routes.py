@@ -1,5 +1,5 @@
 
-from flask import render_template, render_template_string, jsonify, request, send_file
+from flask import render_template, render_template_string, jsonify, request, send_file, send_from_directory
 import logging
 import json
 import io
@@ -107,15 +107,28 @@ def debug_data():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+SPA_DIST_DIR = Path(__file__).parent / 'static' / 'spa'
+
+
 @app.route('/')
 def dashboard():
-    """Main dashboard route"""
+    """Main dashboard route — serves the built React/M3 SPA with legacy fallback."""
+    spa_index = SPA_DIST_DIR / 'index.html'
+    if spa_index.exists():
+        return send_from_directory(SPA_DIST_DIR, 'index.html')
     return render_template('index.html')
 
-@app.route('/manual-assets')
-def manual_assets_page():
-    """Manual assets management page"""
-    return render_template('manual_assets.html')
+
+@app.route('/assets/<path:filename>')
+def spa_assets(filename):
+    """Serve Vite-built SPA assets from dashboard_app/static/spa/assets."""
+    return send_from_directory(SPA_DIST_DIR / 'assets', filename)
+
+
+@app.route('/legacy')
+def dashboard_legacy():
+    """Legacy Flask/Jinja dashboard fallback."""
+    return render_template('index.html')
 
 @app.route('/api/assets/manual', methods=['GET'])
 def list_manual_assets():
@@ -133,11 +146,71 @@ def add_manual_asset():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 400
 
+@app.route('/api/assets/manual/<asset_id>', methods=['PUT'])
+def update_manual_asset(asset_id):
+    """Update an existing manual asset"""
+    try:
+        data = request.json or {}
+        updated = manual_asset_manager.update_asset(asset_id, data)
+        if updated is None:
+            return jsonify({'success': False, 'error': 'Asset not found'}), 404
+        return jsonify({'success': True, 'asset': updated})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
 @app.route('/api/assets/manual/<asset_id>', methods=['DELETE'])
 def delete_manual_asset(asset_id):
     """Delete a manual asset"""
     success = manual_asset_manager.delete_asset(asset_id)
     return jsonify({'success': success})
+
+
+# WEALTH OS PROFILE, WHOLE-WALLET & PILLAR 3A ENDPOINTS
+from .services.wealth_profile import get_wealth_profile_manager
+from .services.whole_wallet import get_whole_wallet_snapshot
+
+@app.route('/api/wealth/overview', methods=['GET'])
+def api_wealth_overview():
+    """Return whole-wallet snapshot (works even when IBKR is disconnected)."""
+    try:
+        portfolio_data = get_current_portfolio_data(include_manual=True)
+        assets = manual_asset_manager.get_all_assets()
+        snapshot = get_whole_wallet_snapshot(portfolio_data, manual_assets=assets)
+        return jsonify({'success': True, 'data': snapshot, 'timestamp': datetime.now().isoformat()})
+    except Exception as e:
+        logger.error(f"Error building whole-wallet overview: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/wealth/profile', methods=['GET'])
+def api_get_wealth_profile():
+    try:
+        mgr = get_wealth_profile_manager()
+        return jsonify({'success': True, 'profile': mgr.get_profile(), 'pillar_3a': mgr.get_pillar_3a_status()})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/wealth/profile', methods=['POST'])
+def api_update_wealth_profile():
+    try:
+        patch = request.get_json() or {}
+        mgr = get_wealth_profile_manager()
+        updated = mgr.update_profile(patch)
+        return jsonify({'success': True, 'profile': updated, 'pillar_3a': mgr.get_pillar_3a_status()})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+@app.route('/api/wealth/pillar3a', methods=['POST'])
+def api_record_pillar_3a():
+    try:
+        data = request.get_json() or {}
+        year = data.get('year', datetime.now().year)
+        provider = data.get('provider', 'VIAC')
+        amount_chf = data.get('amount_chf', 0)
+        mode = data.get('mode', 'set')
+        status = get_wealth_profile_manager().record_pillar_3a_contribution(year, provider, amount_chf, mode=mode)
+        return jsonify({'success': True, 'pillar_3a': status})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
 
 # REMITTANCE TRACKER ENDPOINTS
 from .services.remittance import RemittanceManager
@@ -156,6 +229,8 @@ def add_remittance():
     try:
         data = request.json
         new_transaction = remittance_manager.add_transaction(data)
+        if new_transaction is None:
+            return jsonify({'success': False, 'error': 'Failed to save remittance transaction'}), 500
         return jsonify({'success': True, 'transaction': new_transaction})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 400
@@ -181,15 +256,6 @@ def test_news():
             'success': False,
             'error': str(e)
         }), 500
-
-@app.route('/test')
-def test_dashboard():
-    """Test dashboard buttons functionality"""
-    try:
-        with open('button_test.html', 'r', encoding='utf-8') as f:
-            return f.read()
-    except FileNotFoundError:
-        return "Test page not found", 404
 
 @app.route('/api/status')
 def api_status():
@@ -227,6 +293,12 @@ def api_export_portfolio():
         
         # 1. Get FULL potential context for AI (always include manual assets for analysis)
         ai_context_data = get_current_portfolio_data(include_manual=True)
+        if ai_context_data is None:
+            return jsonify({
+                'success': False,
+                'error': 'IBKR is not connected. Connect to IBKR before exporting portfolio data.',
+                'timestamp': datetime.now().isoformat()
+            }), 503
 
         # Handle Model Selection
         selected_model = data.get('ai_model', 'gemini')
@@ -293,66 +365,52 @@ def api_export_portfolio():
 
 @app.route('/api/export/download/<path:filename>')
 def api_download_export(filename):
-    """Download exported file endpoint"""
+    """Download exported file endpoint with strict path-traversal protection."""
     try:
-        export_manager = get_export_manager()
-        # export_manager.export_dir is usually 'exports', relative to CWD
-        # We need to make sure we look in the right place relative to the app root if needed
-        # But usually CWD is correct if running from ibkr_portfolio_manager
+        # Reject traversal attempts and path separators
+        if not filename or '..' in filename or '/' in filename or '\\' in filename or ':' in filename:
+            return jsonify({'error': 'Invalid filename'}), 400
 
-        # Force absolute path resolution
-        cwd = Path.cwd()
-        export_dir = cwd / export_manager.export_dir
-        
-        # Search for file in all format directories
+        export_manager = get_export_manager()
+        export_dir = Path(export_manager.export_dir).resolve()
+
         file_path = None
         for format_dir in ['json', 'csv', 'excel']:
-            potential_path = export_dir / format_dir / filename
-            if potential_path.exists():
+            potential_path = (export_dir / format_dir / filename).resolve()
+            if potential_path.is_relative_to(export_dir) and potential_path.exists():
                 file_path = potential_path
                 break
-            # Also check for directories (CSV exports)
-            if potential_path.is_dir():
-                file_path = potential_path
-                break
-                
-        # Fallback: Check if file exists directly in export_dir (legacy)
+
         if not file_path:
-             potential_path = export_dir / filename
-             if potential_path.exists():
-                 file_path = potential_path
-        
+            potential_path = (export_dir / filename).resolve()
+            if potential_path.is_relative_to(export_dir) and potential_path.exists():
+                file_path = potential_path
+
         if not file_path or not file_path.exists():
             return jsonify({'error': 'File not found'}), 404
-        
-        # For directories (CSV), we need to zip them first
+
         if file_path.is_dir():
-            import tempfile
             import zipfile
-            
-            # Create temporary zip file
-            temp_zip = tempfile.NamedTemporaryFile(delete=False, suffix='.zip')
-            temp_zip.close()
-            
-            with zipfile.ZipFile(temp_zip.name, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                for file in file_path.rglob('*'):
-                    if file.is_file():
-                        zipf.write(file, file.relative_to(file_path))
-            
+
+            zip_buffer = io.BytesIO()
+            with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                for entry in file_path.rglob('*'):
+                    if entry.is_file():
+                        zipf.write(entry, entry.relative_to(file_path))
+            zip_buffer.seek(0)
             return send_file(
-                temp_zip.name,
+                zip_buffer,
                 as_attachment=True,
-                download_name=f"{filename}.zip",
+                download_name=f"{file_path.name}.zip",
                 mimetype='application/zip'
             )
-        
-        # For regular files
+
         return send_file(
             file_path,
             as_attachment=True,
-            download_name=filename
+            download_name=file_path.name
         )
-        
+
     except Exception as e:
         logger.error(f"Download API error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -380,7 +438,10 @@ def api_list_exports():
 
 @app.route('/api/shutdown', methods=['POST'])
 def api_shutdown():
-    """Shutdown the dashboard server"""
+    """Shutdown the dashboard server (localhost only)."""
+    remote = request.remote_addr or ''
+    if remote not in ('127.0.0.1', '::1', 'localhost'):
+        return jsonify({'success': False, 'error': 'Shutdown is restricted to localhost'}), 403
     logger.info("Shutdown request received")
     
     def delayed_shutdown():
@@ -555,10 +616,12 @@ def api_scenario_model():
 def api_stress_test():
     """Run stress tests on portfolio"""
     try:
-        data = request.get_json()
-        scenarios = data.get('scenarios', ['market_crash_10', 'market_crash_20', 'chf_appreciation_10'])
-        portfolio_data = get_current_portfolio_data()
-        stress_results = stress_test_portfolio(portfolio_data, scenarios)
+        data = request.get_json() or {}
+        scenarios = data.get('scenarios', ['market_crash_10', 'market_crash_20', 'chf_appreciation_10', 'inr_depreciation_15', 'house_cash_shock_20k'])
+        include_manual = bool(data.get('include_manual', True))
+        portfolio_data = get_current_portfolio_data(include_manual=include_manual)
+        manual_assets = manual_asset_manager.get_all_assets() if include_manual else []
+        stress_results = stress_test_portfolio(portfolio_data, scenarios, manual_assets=manual_assets)
         
         return jsonify({
             'success': True,
@@ -779,6 +842,24 @@ def export_wealth_statement():
         logger.error(f"Error generating Wealth Statement: {e}")
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/export/tax-flex-import', methods=['POST'])
+def import_tax_flex_xml():
+    """Import an IBKR Flex Query XML (dividends, withholding tax, real ISINs) for Swiss tax drafts."""
+    try:
+        exporter = get_swiss_tax_exporter()
+        year = request.form.get('year', type=int) or request.args.get('year', type=int)
+        if 'file' in request.files and request.files['file'].filename:
+            xml_bytes = request.files['file'].read()
+        else:
+            xml_bytes = request.get_data()
+        if not xml_bytes or not xml_bytes.strip():
+            return jsonify({'success': False, 'error': 'No XML content uploaded'}), 400
+        result = exporter.import_flex_tax_xml(xml_bytes, year=year)
+        return jsonify({'success': True, 'imported': result})
+    except Exception as e:
+        logger.error(f"Error importing Flex tax XML: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 400
+
 @app.route('/api/export/transactions', methods=['GET'])
 def export_transactions():
     """Export transaction history"""
@@ -890,6 +971,7 @@ def export_evaluation_pdf():
 def api_chat():
     """Handle follow-up chat messages for the portfolio evaluation"""
     try:
+        from .services.ai_advisor import build_llm_context
         from .services.llm_service import llm_service
         
         data = request.get_json() or {}
@@ -904,7 +986,8 @@ def api_chat():
         if portfolio_data is None:
             portfolio_data = {'positions': [], 'account': {}}
             
-        response = llm_service.generate_evaluation_chat(portfolio_data, message, history, model)
+        llm_context = build_llm_context(portfolio_data, include_news=True, include_goals=True)
+        response = llm_service.generate_evaluation_chat(llm_context, message, history, model)
         
         return jsonify({
             'success': True,
@@ -955,14 +1038,8 @@ def export_goals():
         exporter = get_swiss_tax_exporter()
         format_type = request.args.get('format', 'json')
         
-        # Load goals configuration
-        goals_file = Path(__file__).parent.parent / 'financial_goals.json'
-        if goals_file.exists():
-            with open(goals_file, 'r', encoding='utf-8') as f:
-                goals_data = json.load(f)
-        else:
-            goals_data = {'goals': {}}
-        
+        portfolio_data = get_current_portfolio_data(include_manual=True)
+        goals_data = get_goal_progress_data(portfolio_data)
         report = exporter.generate_goal_progress_report(goals_data)
         
         if format_type == 'txt':

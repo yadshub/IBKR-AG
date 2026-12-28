@@ -5,6 +5,7 @@ Handles portfolio data export in multiple formats (JSON, CSV, Excel)
 with compression, retention management, and automated scheduling.
 """
 
+import copy
 import os
 import json
 import csv
@@ -19,11 +20,10 @@ import time
 import threading
 
 from config import EXPORT_CONFIG
+from .storage import EXPORTS_DIR
 from .swiss_strategy import SwissInvestmentStrategy
 from .swiss_market_data import SwissMarketDataHandler
 
-# Set up logging
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
@@ -33,14 +33,16 @@ class PortfolioExportManager:
     def __init__(self, export_config: Dict[str, Any] = None):
         """Initialize export manager with configuration"""
         self.config = export_config or EXPORT_CONFIG
-        self.export_dir = Path(self.config['export_directory'])
-        self.export_dir.mkdir(exist_ok=True)
+        configured_dir = Path(self.config.get('export_directory', 'exports'))
+        self.export_dir = configured_dir if configured_dir.is_absolute() else EXPORTS_DIR
+        self.export_dir.mkdir(parents=True, exist_ok=True)
         
         # Create subdirectories for different formats
         for format_type in ['json', 'csv', 'excel']:
             (self.export_dir / format_type).mkdir(exist_ok=True)
         
-        # Track automated export scheduler
+        # Track automated export scheduler (instance-scoped, never wipes global schedule)
+        self.scheduler = schedule.Scheduler()
         self.scheduler_running = False
         self.scheduler_thread = None
         
@@ -76,12 +78,15 @@ class PortfolioExportManager:
             # Enrich with Swiss data before export
             enriched_data = self._enrich_with_swiss_data(portfolio_data)
             
-            # Generate timestamp and filename
+            # Generate timestamp and sanitized filename
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
             if not custom_filename:
                 base_filename = f"portfolio_export_{timestamp}"
             else:
-                base_filename = custom_filename
+                sanitized = Path(str(custom_filename)).name
+                if not sanitized or sanitized in ('.', '..'):
+                    raise ValueError(f"Invalid custom filename: {custom_filename!r}")
+                base_filename = sanitized
             
             # Export based on format
             if export_format.lower() == 'json':
@@ -151,7 +156,7 @@ class PortfolioExportManager:
             'format': 'json',
             'file_size_bytes': file_size,
             'compressed_size_bytes': compressed_size,
-            'compression_ratio': f"{(1 - compressed_size/file_size)*100:.1f}%" if compress else "0%",
+            'compression_ratio': f"{(1 - compressed_size/file_size)*100:.1f}%" if (compress and file_size > 0) else "0%",
             'timestamp': datetime.now().isoformat()
         }
 
@@ -312,11 +317,11 @@ class PortfolioExportManager:
                 writer.writerow(['Swiss ETF', 
                                current.get('etf_percentage', 0), 
                                67, 
-                               drift.get('etf_drift', 0)])
+                               drift.get('etf_drift_percentage', drift.get('etf_drift', 0))])
                 writer.writerow(['Swiss Stocks', 
-                               current.get('stocks_percentage', 0), 
+                               current.get('stock_percentage', current.get('stocks_percentage', 0)), 
                                33, 
-                               drift.get('stocks_drift', 0)])
+                               drift.get('stock_drift_percentage', drift.get('stocks_drift', 0))])
                 writer.writerow([])
                 
                 # Securities Universe
@@ -521,8 +526,8 @@ class PortfolioExportManager:
                 current = swiss_data.get('current_allocation', {})
                 drift = swiss_data.get('allocation_drift', {})
                 
-                allocation_data.append(['Swiss ETF', current.get('etf_percentage', 0), 67, drift.get('etf_drift', 0)])
-                allocation_data.append(['Swiss Stocks', current.get('stocks_percentage', 0), 33, drift.get('stocks_drift', 0)])
+                allocation_data.append(['Swiss ETF', current.get('etf_percentage', 0), 67, drift.get('etf_drift_percentage', drift.get('etf_drift', 0))])
+                allocation_data.append(['Swiss Stocks', current.get('stock_percentage', current.get('stocks_percentage', 0)), 33, drift.get('stock_drift_percentage', drift.get('stocks_drift', 0))])
                 
                 allocation_df = pd.DataFrame(allocation_data, 
                                            columns=['Category', 'Current %', 'Target %', 'Drift'])
@@ -604,7 +609,7 @@ class PortfolioExportManager:
             'format': 'excel',
             'file_size_bytes': file_size,
             'compressed_size_bytes': compressed_size,
-            'compression_ratio': f"{(1 - compressed_size/file_size)*100:.1f}%" if compress else "0%",
+            'compression_ratio': f"{(1 - compressed_size/file_size)*100:.1f}%" if (compress and file_size > 0) else "0%",
             'timestamp': datetime.now().isoformat()
         }
 
@@ -701,13 +706,13 @@ class PortfolioExportManager:
         frequency = self.config.get('export_frequency', 'daily')
         export_format = self.config.get('export_format', 'json')
         
-        # Schedule exports based on frequency
+        # Schedule exports based on frequency on instance-scoped scheduler
         if frequency == 'hourly':
-            schedule.every().hour.do(self._automated_export_job, export_format)
+            self.scheduler.every().hour.do(self._automated_export_job, export_format)
         elif frequency == 'weekly':
-            schedule.every().week.do(self._automated_export_job, export_format)
+            self.scheduler.every().week.do(self._automated_export_job, export_format)
         else:  # daily
-            schedule.every().day.at("02:00").do(self._automated_export_job, export_format)
+            self.scheduler.every().day.at("02:00").do(self._automated_export_job, export_format)
         
         # Start scheduler in separate thread
         self.scheduler_running = True
@@ -719,13 +724,13 @@ class PortfolioExportManager:
     def stop_automated_exports(self):
         """Stop automated export scheduler"""
         self.scheduler_running = False
-        schedule.clear()
+        self.scheduler.clear()
         logger.info("Automated exports stopped")
 
     def _run_scheduler(self):
         """Run the scheduler in background thread"""
         while self.scheduler_running:
-            schedule.run_pending()
+            self.scheduler.run_pending()
             time.sleep(60)  # Check every minute
 
     def _automated_export_job(self, export_format: str):
@@ -738,6 +743,9 @@ class PortfolioExportManager:
             
             # Get current portfolio data
             portfolio_data = get_current_portfolio_data()
+            if not portfolio_data:
+                logger.warning("Automated export skipped: IBKR not connected")
+                return
             
             # Perform export
             result = self.export_portfolio_data(portfolio_data, export_format)
@@ -755,7 +763,7 @@ class PortfolioExportManager:
         Enrich portfolio data with Swiss investment strategy context
         """
         try:
-            enriched_data = portfolio_data.copy()
+            enriched_data = copy.deepcopy(portfolio_data)
             
             # Add Swiss allocation analysis
             positions = portfolio_data.get('positions', [])
@@ -811,13 +819,12 @@ class PortfolioExportManager:
                     'error': str(e)
                 }
             
-            # Format CHF amounts in account data
-            if 'account' in enriched_data:
+            # Format CHF amounts in account data (iterate over snapshot list to avoid RuntimeError)
+            if 'account' in enriched_data and isinstance(enriched_data['account'], dict):
                 account = enriched_data['account']
-                for key, value in account.items():
+                for key, value in list(account.items()):
                     if isinstance(value, (int, float)) and 'value' in key.lower():
-                        # Add CHF formatted version
-                        enriched_data['account'][f"{key}_chf"] = f"CHF {value:,.2f}"
+                        account[f"{key}_chf"] = f"CHF {value:,.2f}"
             
             # Enhance positions with Swiss context
             if 'positions' in enriched_data:

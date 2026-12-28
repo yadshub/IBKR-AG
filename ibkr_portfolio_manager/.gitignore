@@ -86,3 +86,7 @@ coverage.xml
 .mypy_cache/
 .dmypy.json
 dmypy.json
+
+# Frontend build dependencies (keep dashboard_app/static/spa/ committed for runtime)
+frontend/node_modules/
+frontend/.vite/

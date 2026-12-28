@@ -1,5 +1,12 @@
+import os
+import pytest
 from ib_insync import *
 import sys
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("RUN_LIVE_TESTS") != "1",
+    reason="Requires live IBKR TWS/Gateway connection",
+)
 
 def test_connection():
     print(f"Python Version: {sys.version}")

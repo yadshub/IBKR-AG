@@ -247,8 +247,17 @@ body.dark-theme .app-logo {
     grid-column: 1 / -1;
 }
 
+/* Desktop default: hide mobile hamburger button */
+#mobile-menu-btn {
+    display: none;
+}
+
 /* --- Mobile Responsiveness --- */
 @media (max-width: 840px) {
+    #mobile-menu-btn {
+        display: inline-flex;
+    }
+
     .md-nav-drawer {
         transform: translateX(-100%);
         box-shadow: 1px 0 0 rgba(0, 0, 0, 0.1);

@@ -42,15 +42,13 @@ def handle_disconnect():
 
 def enrich_portfolio_data(portfolio_data):
     """Enrich portfolio positions with historical metrics (Sparklines, Week Change, etc.)"""
-    for pos in portfolio_data.get('positions', []):
+    positions = portfolio_data.get('positions', [])
+    # Batch update all positions in one atomic disk write
+    position_tracker.update_positions(positions)
+    for pos in positions:
         symbol = pos.get('Symbol', '')
         market_value = pos.get('Market Value', 0)
         market_price = pos.get('Market Price', 0)
-        
-        # Update tracker
-        position_tracker.update_position(symbol, market_value, market_price)
-        
-        # Add enhanced metrics (includes sparkline)
         metrics = position_tracker.get_position_metrics(symbol, market_value, market_price)
         pos.update(metrics)
     return portfolio_data
@@ -544,9 +542,11 @@ def handle_position_chat_request(data=None):
                 logger.error(f"Error injecting manual assets into position chat context: {e}")
                 portfolio_data['manual_assets'] = {'total_value_chf': 0, 'assets': []}
 
+            from dashboard_app.services.ai_advisor import build_llm_context
             from dashboard_app.services.llm_service import llm_service
+            llm_context = build_llm_context(portfolio_data, include_news=True)
             ai_data = llm_service.generate_position_chat(
-                portfolio_data, symbol, position_data, message, history,
+                llm_context, symbol, position_data, message, history,
                 claude_model=claude_model or 'gemini',
                 ticker_details=ticker_details
             )

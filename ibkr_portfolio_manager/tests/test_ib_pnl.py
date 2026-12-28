@@ -1,10 +1,16 @@
+import os
+import pytest
 from ib_insync import *
 import nest_asyncio
 import time
 
-nest_asyncio.apply()
+pytestmark = pytest.mark.skipif(
+    os.getenv("RUN_LIVE_TESTS") != "1",
+    reason="Requires live IBKR TWS/Gateway connection",
+)
 
 def test_pnl():
+    nest_asyncio.apply()
     ib = IB()
     try:
         print("Connecting to IBKR...")

@@ -15,14 +15,15 @@ IBKR_CONFIG = {
    'timeout': 10,
    'auto_connect': False,  # Set to True for automatic connection
    'reconnect_attempts': 3,
-   'reconnect_delay': 5  # seconds
+   'reconnect_delay': 5,  # seconds
+   'trading_mode': os.getenv('TRADING_MODE', 'paper')  # 'paper' or 'live'
 }
 
 # Enhanced Dashboard Settings
 DASHBOARD_CONFIG = {
-   'host': '0.0.0.0',
-   'port': 5000,
-   'debug': False,
+   'host': os.getenv('DASHBOARD_HOST', '127.0.0.1'),
+   'port': int(os.getenv('DASHBOARD_PORT', '5000')),
+   'debug': os.getenv('DASHBOARD_DEBUG', 'false').lower() == 'true',
    'update_interval': 30,  # seconds between updates
    'max_history_hours': 24,  # hours of data to keep
    'auto_refresh': True,

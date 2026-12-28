@@ -13,7 +13,8 @@
     <!-- Scripts -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.4/socket.io.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -55,6 +56,14 @@
             <a href="#" class="md-nav-item" onclick="showSection('analytics')">
                 <i class="fas fa-chart-line"></i>
                 <span>Analytics</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('planning')">
+                <i class="fas fa-compass"></i>
+                <span>Wealth &amp; Goals</span>
+            </a>
+            <a href="#" class="md-nav-item" onclick="showSection('scenarios')">
+                <i class="fas fa-shield-alt"></i>
+                <span>Risk &amp; Scenarios</span>
             </a>
             <a href="#" class="md-nav-item" onclick="showSection('manual-assets')">
                 <i class="fas fa-wallet"></i>
@@ -102,7 +111,7 @@
         <!-- Top App Bar -->
         <header class="md-top-app-bar" id="top-app-bar">
             <div style="display: flex; align-items: center; gap: 16px;">
-                <button class="md-icon-btn" onclick="toggleDrawer()" id="mobile-menu-btn" style="display: none;">
+                <button class="md-icon-btn" onclick="toggleDrawer()" id="mobile-menu-btn" aria-label="Open menu">
                     <i class="fas fa-bars"></i>
                 </button>
                 <div class="md-app-bar-title" id="page-title">Overview</div>
@@ -213,7 +222,7 @@
                                     <option value="daily">Daily</option>
                                     <option value="monthly" selected>Monthly</option>
                                 </select>
-                                <button id="reset-chart-btn" class="md-icon-btn" title="Reset Chart"><i
+                                <button id="reset-chart-btn" class="md-icon-btn" title="Reset Chart" onclick="resetChart()"><i
                                         class="fas fa-undo"></i></button>
                             </div>
                         </div>
@@ -293,6 +302,36 @@
                                     <option value="other">Other</option>
                                 </select>
 
+                                <select name="purpose" class="md-input-field" title="Wealth Bucket">
+                                    <option value="investable_wealth">Bucket: Investable Wealth</option>
+                                    <option value="emergency_fund">Bucket: Emergency Fund (Ring-Fenced)</option>
+                                    <option value="pillar_3a">Bucket: Pillar 3a</option>
+                                    <option value="education_fund">Bucket: Son's Education (2041)</option>
+                                    <option value="house_reserve">Bucket: House Reserve (Ring-Fenced)</option>
+                                    <option value="india_earmarked">Bucket: India Earmarked (House/Parents)</option>
+                                    <option value="ulip_locked">Bucket: Locked ULIP</option>
+                                    <option value="illiquid_real_estate">Bucket: Real Estate</option>
+                                    <option value="other">Bucket: Other</option>
+                                </select>
+
+                                <select name="region" class="md-input-field">
+                                    <option value="Switzerland">Region: Switzerland</option>
+                                    <option value="India">Region: India</option>
+                                    <option value="Global">Region: Global</option>
+                                    <option value="US">Region: US</option>
+                                    <option value="Europe">Region: Europe</option>
+                                </select>
+
+                                <select name="lookthrough_profile" class="md-input-field" title="Look-Through Exposure Profile">
+                                    <option value="">Look-Through: Auto</option>
+                                    <option value="viac_global_80">VIAC Global 80 (with bonds)</option>
+                                    <option value="ubs_world_100">UBS Vitainvest World 100</option>
+                                    <option value="cash">Cash (100%)</option>
+                                    <option value="gold">Gold / Commodities (100%)</option>
+                                    <option value="ulip">Locked ULIP (100%)</option>
+                                    <option value="real_estate">Real Estate (100%)</option>
+                                </select>
+
                                 <select name="currency" class="md-input-field">
                                     <option value="CHF">CHF</option>
                                     <option value="USD">USD</option>
@@ -303,6 +342,9 @@
 
                                 <input type="number" name="balance" class="md-input-field" step="0.01"
                                     placeholder="Balance (0.00)" required>
+
+                                <input type="date" name="maturity_date" class="md-input-field"
+                                    title="Optional Maturity Date (e.g. ULIP Dec 2029)">
 
                                 <button type="submit" class="md-btn md-btn-filled" style="width: 100%;">
                                     <i class="fas fa-save"></i> Save Asset
@@ -325,7 +367,10 @@
                                         style="border-bottom: 1px solid var(--md-sys-color-outline-variant); text-align: left;">
                                         <th style="padding: 12px;">Name</th>
                                         <th style="padding: 12px;">Institution</th>
+                                        <th style="padding: 12px;">Region</th>
+                                        <th style="padding: 12px;">Purpose</th>
                                         <th style="padding: 12px;">Category</th>
+                                        <th style="padding: 12px;">Balance</th>
                                         <th style="padding: 12px;">Value (CHF)</th>
                                         <th style="padding: 12px;">Actions</th>
                                     </tr>
@@ -393,6 +438,7 @@
                                         <th style="padding: 12px;">Date</th>
                                         <th style="padding: 12px;">Category</th>
                                         <th style="padding: 12px;">Amount (CHF)</th>
+                                        <th style="padding: 12px;">Rate</th>
                                         <th style="padding: 12px;">INR</th>
                                         <th style="padding: 12px;">Action</th>
                                     </tr>
@@ -580,7 +626,7 @@
                                             class="fas fa-comments" style="color: var(--md-sys-color-tertiary);"></i>
                                         Ask a Follow-up Question</h3>
                                     <button class="md-icon-btn"
-                                        onclick="document.getElementById('eval-chat-messages').innerHTML=''"
+                                        onclick="clearEvaluationChat()"
                                         title="Clear Chat History">
                                         <i class="fas fa-trash-alt" style="font-size: 0.85rem;"></i>
                                     </button>
@@ -827,10 +873,167 @@
                     </div>
                 </div>
             </div>
+        </div>
+            <!-- VIEW: WEALTH & GOALS (Personal Wealth OS) -->
+            <div id="section-planning" class="view-section md-full-width" style="display: none;">
+                <div style="display: grid; gap: 20px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <h2 style="margin: 0; font-size: 1.25rem;">Whole-Wallet Wealth &amp; Goals</h2>
+                            <div style="font-size: 0.85rem; color: var(--md-sys-color-on-surface-variant);">
+                                Combines IBKR, Pillar 3a, Emergency Fund, and Earmarked India assets with look-through exposure.
+                            </div>
+                        </div>
+                        <button class="md-btn md-btn-tonal" onclick="loadWealthPlanning()">
+                            <i class="fas fa-sync-alt"></i> Refresh
+                        </button>
+                    </div>
 
-            <!-- Scripts -->
-            <script src="{{ url_for('static', filename='js/dashboard_v2.js') }}?v=2.3"></script>
-            <script src="{{ url_for('static', filename='js/debug_analytics.js') }}?v=2.0"></script>
+                    <!-- Whole-Wallet KPI Strip -->
+                    <div id="wealth-kpi-strip" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                        <div class="md-card filled"><div style="font-size: 12px; opacity: 0.8;">Total Net Worth</div><div id="ww-total-nw" style="font-size: 22px; font-weight: 700;">CHF 0.00</div></div>
+                        <div class="md-card filled"><div style="font-size: 12px; opacity: 0.8;">Investable Wealth</div><div id="ww-investable" style="font-size: 22px; font-weight: 700;">CHF 0.00</div></div>
+                        <div class="md-card filled"><div style="font-size: 12px; opacity: 0.8;">Ring-Fenced / Earmarked</div><div id="ww-ringfenced" style="font-size: 22px; font-weight: 700;">CHF 0.00</div></div>
+                        <div class="md-card filled"><div style="font-size: 12px; opacity: 0.8;">Commission Drag (IBKR)</div><div id="ww-comm-drag" style="font-size: 22px; font-weight: 700;">--%</div></div>
+                        <div class="md-card filled"><div style="font-size: 12px; opacity: 0.8;">Pillar 3a YTD</div><div id="ww-p3a-ytd" style="font-size: 22px; font-weight: 700;">CHF 0.00</div></div>
+                    </div>
+
+                    <!-- Look-Through & Pillar 3a Row -->
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+                        <div class="md-card elevated">
+                            <div class="md-card-header"><div class="md-card-title"><i class="fas fa-piggy-bank"></i> Pillar 3a YTD Tracker</div></div>
+                            <div id="ww-p3a-panel" style="padding: 8px 0;">Loading...</div>
+                            <form id="pillar3a-form" onsubmit="recordPillar3aContribution(event)" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;">
+                                <select id="p3a-provider" class="md-input-field">
+                                    <option value="VIAC">VIAC</option>
+                                    <option value="UBS">UBS</option>
+                                </select>
+                                <input type="number" id="p3a-amount" class="md-input-field" placeholder="CHF amount" step="0.01" min="0" required>
+                                <select id="p3a-mode" class="md-input-field">
+                                    <option value="add">Add Deposit</option>
+                                    <option value="set">Set Total</option>
+                                </select>
+                                <button type="submit" class="md-btn md-btn-filled">Update 3a</button>
+                            </form>
+                        </div>
+
+                        <div class="md-card elevated">
+                            <div class="md-card-header"><div class="md-card-title"><i class="fas fa-globe"></i> True Currency Exposure</div></div>
+                            <div id="ww-currency-panel" style="padding: 8px 0;">Loading...</div>
+                        </div>
+
+                        <div class="md-card elevated">
+                            <div class="md-card-header"><div class="md-card-title"><i class="fas fa-layer-group"></i> True Asset-Class Exposure</div></div>
+                            <div id="ww-assetclass-panel" style="padding: 8px 0;">Loading...</div>
+                        </div>
+                    </div>
+
+                    <!-- Look-Through Company Concentration -->
+                    <div class="md-card elevated">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-search-plus"></i> Look-Through Company Concentration (IBKR Direct + CHSPI Overlap)</div>
+                        </div>
+                        <div id="ww-company-panel" style="overflow-x: auto;">Loading...</div>
+                    </div>
+
+                    <!-- Life Milestones -->
+                    <div class="md-card elevated">
+                        <div class="md-card-header"><div class="md-card-title"><i class="fas fa-flag-checkered"></i> Life Milestones &amp; Goals</div></div>
+                        <div id="ww-milestones-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;">Loading...</div>
+                    </div>
+
+                    <!-- Editable Wealth Profile Settings -->
+                    <div class="md-card elevated">
+                        <div class="md-card-header"><div class="md-card-title"><i class="fas fa-sliders-h"></i> Wealth Profile Settings (Single Source of Truth)</div></div>
+                        <form id="wealth-profile-form" onsubmit="saveWealthProfile(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                            <label style="display: grid; gap: 4px; font-size: 0.8rem;">Age<input type="number" id="wp-age" class="md-input-field" min="18" max="90" required></label>
+                            <label style="display: grid; gap: 4px; font-size: 0.8rem;">IBKR Monthly (CHF)<input type="number" id="wp-ibkr-monthly" class="md-input-field" step="10" min="0" required></label>
+                            <label style="display: grid; gap: 4px; font-size: 0.8rem;">IBKR Flat Fee (CHF)<input type="number" id="wp-flat-fee" class="md-input-field" step="0.5" min="0" required></label>
+                            <label style="display: grid; gap: 4px; font-size: 0.8rem;">Emergency Target (CHF)<input type="number" id="wp-ef-target" class="md-input-field" step="500" min="0" required></label>
+                            <label style="display: grid; gap: 4px; font-size: 0.8rem;">Retirement Location
+                                <select id="wp-ret-location" class="md-input-field">
+                                    <option value="open_ch_or_india">Open (CH or India)</option>
+                                    <option value="switzerland">Switzerland</option>
+                                    <option value="india">India</option>
+                                </select>
+                            </label>
+                            <div style="display: flex; align-items: end;">
+                                <button type="submit" class="md-btn md-btn-filled" style="width: 100%;"><i class="fas fa-save"></i> Save Profile</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: RISK & SCENARIOS -->
+            <div id="section-scenarios" class="view-section md-full-width" style="display: none;">
+                <div style="display: grid; gap: 20px;">
+                    <!-- Smart Alerts -->
+                    <div class="md-card elevated">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-bell"></i> Smart Portfolio Alerts</div>
+                            <button class="md-btn md-btn-tonal" onclick="loadRiskAndScenarios()"><i class="fas fa-sync-alt"></i> Refresh</button>
+                        </div>
+                        <div id="rs-alerts-container">Loading alerts...</div>
+                    </div>
+
+                    <!-- Stress Tests -->
+                    <div class="md-card elevated">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-bolt"></i> Whole-Wallet Stress Testing</div>
+                            <button class="md-btn md-btn-filled" onclick="runStressTests()"><i class="fas fa-play"></i> Run Stress Tests</button>
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; font-size: 0.88rem;">
+                            <label><input type="checkbox" class="stress-chk" value="market_crash_10" checked> Correction (-10%)</label>
+                            <label><input type="checkbox" class="stress-chk" value="market_crash_20" checked> Bear Market (-20%)</label>
+                            <label><input type="checkbox" class="stress-chk" value="market_crash_30" checked> Severe Crisis (-30%)</label>
+                            <label><input type="checkbox" class="stress-chk" value="chf_appreciation_10" checked> CHF +10%</label>
+                            <label><input type="checkbox" class="stress-chk" value="inr_depreciation_15" checked> INR -15%</label>
+                            <label><input type="checkbox" class="stress-chk" value="house_cash_shock_20k" checked> House Draw (-CHF 20k)</label>
+                        </div>
+                        <div id="rs-stress-results" style="overflow-x: auto;">Click "Run Stress Tests" to evaluate impacts across IBKR + manual assets.</div>
+                    </div>
+
+                    <!-- Rebalancing & Commission Simulator -->
+                    <div class="md-card elevated">
+                        <div class="md-card-header">
+                            <div class="md-card-title"><i class="fas fa-balance-scale"></i> Rebalancing &amp; Fee Drag Simulator</div>
+                            <button class="md-btn md-btn-tonal" onclick="runRebalanceSimulation()"><i class="fas fa-calculator"></i> Simulate</button>
+                        </div>
+                        <div style="font-size: 0.85rem; color: var(--md-sys-color-on-surface-variant); margin-bottom: 8px;">
+                            Enter target weights as JSON summing to 100 (e.g. <code>{"CHSPI": 70, "ROP": 10, "NESN": 10, "ABBN": 10}</code>).
+                        </div>
+                        <textarea id="rs-rebalance-input" class="md-input-field" rows="2" style="width: 100%; font-family: monospace;">{"CHSPI": 70, "ROP": 10, "NESN": 10, "ABBN": 10}</textarea>
+                        <div id="rs-rebalance-results" style="margin-top: 12px; overflow-x: auto;"></div>
+                    </div>
+                </div>
+            </div>
+
+    </main>
+
+    <!-- Evaluation Help Modal -->
+    <div id="evaluation-help-modal"
+        style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 2000; align-items: center; justify-content: center; padding: 16px;"
+        onclick="if(event.target===this) this.style.display='none'">
+        <div class="md-card elevated" style="max-width: 520px; width: 100%; padding: 24px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <h3 style="margin: 0;">About Deep Portfolio Evaluation</h3>
+                <button class="md-icon-btn" onclick="document.getElementById('evaluation-help-modal').style.display='none'" title="Close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <p style="line-height: 1.5; margin-bottom: 10px;">
+                Generates an AI-powered Swiss wealth management report covering asset allocation,
+                concentration risk, Swiss tax efficiency (Verrechnungssteuer &amp; DA-1), and strategic outlook.
+            </p>
+            <p style="line-height: 1.5; font-size: 0.9rem; color: var(--md-sys-color-on-surface-variant); margin: 0;">
+                Informational only — not financial or tax advice. Verify figures and official ESTV rates before filing.
+            </p>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="{{ url_for('static', filename='js/dashboard_v2.js') }}?v=2.5"></script>
             <script>
                 function toggleDrawer() {
                     document.getElementById('nav-drawer').classList.toggle('open');
@@ -842,6 +1045,8 @@
                         'overview': 'Overview',
                         'positions': 'Portfolio Positions',
                         'analytics': 'Deep Analytics',
+                        'planning': 'Wealth & Goals',
+                        'scenarios': 'Risk & Scenarios',
                         'manual-assets': 'Manual Assets',
                         'remittance': 'Remittance Tracker',
                         'ai-analysis': 'AI Insights',
@@ -873,6 +1078,13 @@
                         // If it's a single page container, use 'block'.
                         if (sectionId === 'overview') target.style.display = 'contents';
                         else target.style.display = 'block';
+                    }
+
+                    // Lazy-load new Wealth OS sections
+                    if (sectionId === 'planning' && typeof window.loadWealthPlanning === 'function') {
+                        window.loadWealthPlanning();
+                    } else if (sectionId === 'scenarios' && typeof window.loadRiskAndScenarios === 'function') {
+                        window.loadRiskAndScenarios();
                     }
                 }
 

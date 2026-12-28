@@ -1,311 +1,276 @@
-import json
-import os
+"""Historical portfolio NAV storage, CSV/XML import, and monthly sharding."""
+
+from __future__ import annotations
+
+import csv
 import logging
-import pandas as pd
-from datetime import datetime
-from typing import List, Dict, Any, Union
+import os
+import threading
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from .storage import DATA_DIR, load_json, save_json_atomic
 
 logger = logging.getLogger(__name__)
 
+# Higher priority sources overwrite lower priority sources on the same date
+_SOURCE_PRIORITY = {
+    "snapshot": 1,
+    "ibkr_csv": 2,
+    "ibkr_xml": 2,
+}
+
+
+def _parse_iso_date(date_str: str) -> Optional[datetime]:
+    """Strictly parse YYYY-MM-DD (or YYYYMMDD) into a naive UTC date datetime."""
+    if not isinstance(date_str, str):
+        return None
+    cleaned = date_str.strip()
+    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(cleaned, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
 class HistoryManager:
-    def __init__(self, data_dir: str = None):
-        if data_dir is None:
-            # Default to 'data' directory in the project root
-            self.data_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'data')
-        else:
-            self.data_dir = data_dir
-            
-        self.history_dir = os.path.join(self.data_dir, 'monthly_history')
-        self.old_history_file = os.path.join(self.data_dir, 'portfolio_history.json')
+    def __init__(self, data_dir: Optional[str | Path] = None):
+        self.data_dir = str(Path(data_dir) if data_dir is not None else DATA_DIR)
+        self.history_dir = os.path.join(self.data_dir, "monthly_history")
+        self.old_history_file = os.path.join(self.data_dir, "portfolio_history.json")
+        self._lock = threading.RLock()
         self._ensure_data_dir()
         self._migrate_old_history()
 
-    def _ensure_data_dir(self):
-        """Ensure data directories exist"""
-        if not os.path.exists(self.data_dir):
-            os.makedirs(self.data_dir)
-        if not os.path.exists(self.history_dir):
-            os.makedirs(self.history_dir)
+    def _ensure_data_dir(self) -> None:
+        os.makedirs(self.data_dir, exist_ok=True)
+        os.makedirs(self.history_dir, exist_ok=True)
 
-    def _migrate_old_history(self):
-        """Migrate existing portfolio_history.json to monthly files."""
-        if os.path.exists(self.old_history_file) and not os.listdir(self.history_dir):
-            logger.info("Migrating old portfolio history to monthly files...")
-            try:
-                with open(self.old_history_file, 'r') as f:
-                    data = json.load(f)
-                
-                # Use save_history to handle grouping and writing
-                self.save_history(data)
-                
-                # Backup old file
-                backup_path = self.old_history_file + ".backup"
-                os.rename(self.old_history_file, backup_path)
-                logger.info(f"Migration complete. Old file backed up to {backup_path}")
-            except Exception as e:
-                logger.error(f"Error migrating old history: {e}")
+    def _migrate_old_history(self) -> None:
+        """Migrate legacy portfolio_history.json into monthly files."""
+        with self._lock:
+            if os.path.exists(self.old_history_file) and not os.listdir(self.history_dir):
+                logger.info("Migrating old portfolio history to monthly files...")
+                try:
+                    data = load_json(Path(self.old_history_file), list)
+                    if isinstance(data, list) and data:
+                        self.save_history(data)
+                    backup_path = self.old_history_file + ".backup"
+                    os.replace(self.old_history_file, backup_path)
+                    logger.info("Migration complete. Old file backed up to %s", backup_path)
+                except Exception as exc:
+                    logger.error("Error migrating old history: %s", exc)
 
     def import_ibkr_csv(self, filepath: str) -> bool:
-        """
-        Import history from IBKR CSV export.
-        Expected format: specific Flex Query or Activity Statement with 'Net Liquidation Value' rows.
-        """
+        """Import NAV history from an IBKR CSV Activity Statement / Flex export."""
         try:
-            logger.info(f"Importing history from {filepath}...")
-            
-            # Read all lines first to find data section
-            with open(filepath, 'r', encoding='utf-8') as f:
-                lines = f.readlines()
+            logger.info("Importing history from %s...", filepath)
+            extracted_data: List[Dict[str, Any]] = []
 
-            # Strategy: Look for "Net Liquidation Value" rows
-            # Typical row: "Net Liquidation Value,Data,Total,,20250101,1543.06,..."
-            # Or simplified CSV headers finding.
-            
-            extracted_data = []
-            
-            for line in lines:
-                if "Net Liquidation Value" in line and "Total" in line:
-                    parts = line.strip().split(',')
-                    # We need to find the date and the value.
-                    # IBKR CSVs are messy. Let's try to identify date (YYYYMMDD) and value (float)
-                    
-                    date_str = None
-                    value = None
-                    
-                    for part in parts:
-                        part = part.strip()
-                        # Date check (YYYYMMDD)
-                        if len(part) == 8 and part.isdigit() and part.startswith('20'):
-                            date_str = part
-                        # Value check (looks like float, > 0, not queryID)
-                        elif part.replace('.', '', 1).isdigit() and len(part) < 15: # simple heuristic
+            with open(filepath, "r", encoding="utf-8-sig", newline="") as fh:
+                reader = csv.reader(fh)
+                rows = list(reader)
+
+            for parts in rows:
+                row_text = " ".join(parts)
+                if "Net Liquidation Value" in row_text and "Total" in row_text:
+                    date_dt: Optional[datetime] = None
+                    value: Optional[float] = None
+                    for raw_part in parts:
+                        part = raw_part.strip()
+                        if not part:
+                            continue
+                        if date_dt is None and len(part) in (8, 10) and part.startswith("20"):
+                            parsed = _parse_iso_date(part)
+                            if parsed is not None:
+                                date_dt = parsed
+                                continue
+                        if value is None:
+                            cleaned_num = part.replace(",", "")
                             try:
-                                v = float(part)
-                                if v > 0 and v < 100000000: # Sanity check
-                                    if value is None: # capture first valid number usually NAV
-                                        value = v
-                            except:
-                                pass
-                                
-                    if date_str and value:
-                        # Convert YYYYMMDD to YYYY-MM-DD
-                        formatted_date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
+                                candidate = float(cleaned_num)
+                                if 0.0 <= candidate < 1e9 and "." in cleaned_num:
+                                    value = candidate
+                                elif 0.0 <= candidate < 1e9 and date_dt is not None and cleaned_num.lstrip("-").isdigit():
+                                    value = candidate
+                            except ValueError:
+                                continue
+
+                    if date_dt is not None and value is not None:
+                        formatted_date = date_dt.strftime("%Y-%m-%d")
                         extracted_data.append({
-                            'date': formatted_date,
-                            'value': value,
-                            'timestamp': int(datetime.strptime(formatted_date, "%Y-%m-%d").timestamp() * 1000)
+                            "date": formatted_date,
+                            "value": value,
+                            "timestamp": int(date_dt.timestamp() * 1000),
+                            "source": "ibkr_csv",
                         })
 
             if not extracted_data:
-                logger.warning("No 'Net Liquidation Value' rows found. Checking 'Key Statistics'...")
-                
-                # Fallback: Key Statistics (Single Point)
-                for line in lines:
-                    if "Key Statistics" in line and "Data" in line:
-                        parts = line.strip().split(',')
-                        # Format seen: ['Key Statistics', 'Data', '0', '1543.065', '202509'...]
-                        for part in parts:
-                            try:
-                                val = float(part)
-                                if val > 0 and val < 100000000 and '.' in part: # Heuristic for the NAV value
-                                    # Found a likely NAV value
-                                    # Use Jan 1st of current year/report as anchor, or parsed date
-                                    # If filename has date, use that? User file is January_01_2026.csv
-                                    anchor_date = "2026-01-01" 
-                                    extracted_data.append({
-                                        'date': anchor_date,
-                                        'value': val,
-                                        'timestamp': int(datetime.strptime(anchor_date, "%Y-%m-%d").timestamp() * 1000)
-                                    })
-                                    logger.info(f"Refined history from Key Statistics: {anchor_date} -> {val}")
-                                    break
-                            except:
-                                continue
-                        if extracted_data:
-                            break
-
-            if extracted_data:
-                # Deduplicate by date, keeping latest
-                unique_data = {item['date']: item for item in extracted_data}
-                final_list = sorted(unique_data.values(), key=lambda x: x['date'])
-                
-                self.save_history(final_list)
-                logger.info(f"Successfully imported {len(final_list)} data points.")
-                return True
-            else:
-                logger.error("Could not extract any valid data points.")
+                logger.warning("No 'Net Liquidation Value' rows found in %s", filepath)
                 return False
 
-        except Exception as e:
-            logger.error(f"Error importing CSV: {e}")
+            unique_data = {item["date"]: item for item in extracted_data}
+            final_list = sorted(unique_data.values(), key=lambda x: x["date"])
+            self.save_history(final_list)
+            logger.info("Successfully imported %d CSV data points.", len(final_list))
+            return True
+
+        except Exception as exc:
+            logger.error("Error importing CSV: %s", exc)
             return False
 
     def import_ibkr_xml(self, filepath: str) -> bool:
-        """
-        Import history from IBKR Flex Query XML.
-        Target: EquitySummaryInBase -> EquitySummaryByReportDateInBase
+        """Import NAV history from an IBKR Flex Query XML file.
+
+        Handles arbitrary root nesting (``FlexQueryResponse`` or ``FlexStatements``)
+        and strips XML namespaces when locating ``EquitySummaryByReportDateInBase``.
         """
         try:
-            logger.info(f"Importing XML history from {filepath}...")
+            logger.info("Importing XML history from %s...", filepath)
             tree = ET.parse(filepath)
             root = tree.getroot()
-            
-            extracted_data = []
-            
-            # Find EquitySummaryInBase
-            # Path: FlexStatements -> FlexStatement -> EquitySummaryInBase -> EquitySummaryByReportDateInBase
-            
-            # Explicit traversal since generic iter() is failing (possibly namespace issues)
-            # Mimic analyze_xml.py logic
-            # Manual Root Traversal
-            for child in root:
-                if 'FlexStatements' in child.tag:
-                    flex_statements = child
-                    for stmt in flex_statements:
-                        for inner in stmt:
-                             if 'EquitySummary' in inner.tag:
-                                 logger.info(f"Found container via manual walk: {inner.tag}")
-                                 for row in inner:
-                                     if 'reportDate' in row.attrib and 'total' in row.attrib:
-                                         try:
-                                             date_str = row.attrib['reportDate']
-                                             val_str = row.attrib['total']
-                                             val = float(val_str.replace(',', ''))
-                                             
-                                             # Try parsing date (IBKR uses YYYYMMDD often, sometimes YYYY-MM-DD)
-                                             timestamp = 0
-                                             try:
-                                                 timestamp = int(datetime.strptime(date_str, "%Y%m%d").timestamp() * 1000)
-                                             except ValueError:
-                                                 timestamp = int(datetime.strptime(date_str, "%Y-%m-%d").timestamp() * 1000)
 
-                                             extracted_data.append({
-                                                 'date': date_str, # Keep original string or normalize? Normalize to YYYY-MM-DD for consistent JSON
-                                                 'value': val,
-                                                 'timestamp': timestamp
-                                             })
-                                             # Normalize date string in storage
-                                             extracted_data[-1]['date'] = datetime.fromtimestamp(timestamp/1000).strftime('%Y-%m-%d')
-                                         except Exception as e:
-                                             logger.error(f"Parsing row failed: {e}")
-            
-            # Fallback for flat structure?
+            extracted_data: List[Dict[str, Any]] = []
+
+            for elem in root.iter():
+                local_tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+                if local_tag == "EquitySummaryByReportDateInBase" or (
+                    "reportDate" in elem.attrib and "total" in elem.attrib
+                ):
+                    date_str = elem.attrib.get("reportDate", "")
+                    val_str = elem.attrib.get("total", "")
+                    if not date_str or not val_str:
+                        continue
+                    try:
+                        date_dt = _parse_iso_date(date_str)
+                        if date_dt is None:
+                            continue
+                        val = float(val_str.replace(",", ""))
+                        extracted_data.append({
+                            "date": date_dt.strftime("%Y-%m-%d"),
+                            "value": val,
+                            "timestamp": int(date_dt.timestamp() * 1000),
+                            "source": "ibkr_xml",
+                        })
+                    except Exception as exc:
+                        logger.error("Parsing XML row failed: %s", exc)
+
             if not extracted_data:
-                 for elem in root.iter():
-                     if 'reportDate' in elem.attrib and 'total' in elem.attrib:
-                         # ... (Old Logic backup)
-                         pass
-                        
-            if extracted_data:
-                # Deduplicate and sort
-                unique_data = {item['date']: item for item in extracted_data}
-                self.save_history(sorted(unique_data.values(), key=lambda x: x['date']))
-                logger.info(f"Successfully imported {len(unique_data)} XML data points.")
-                return True
-            else:
                 logger.warning("No 'EquitySummaryByReportDateInBase' elements found with reportDate/total.")
                 return False
-                
-        except Exception as e:
-            logger.error(f"Error importing XML: {e}")
+
+            unique_data = {item["date"]: item for item in extracted_data}
+            self.save_history(sorted(unique_data.values(), key=lambda x: x["date"]))
+            logger.info("Successfully imported %d XML data points.", len(unique_data))
+            return True
+
+        except Exception as exc:
+            logger.error("Error importing XML: %s", exc)
             return False
 
-    def save_history(self, history: List[Dict]):
-        """Save history list to JSON, splitting by month. Merges with existing data."""
-        try:
-            # Group records by YYYY-MM
-            grouped_data = {}
-            for item in history:
-                if 'date' in item:
-                    # date is expected to be YYYY-MM-DD
-                    month_key = item['date'][:7]
-                    if month_key not in grouped_data:
-                        grouped_data[month_key] = []
-                    grouped_data[month_key].append(item)
-            
-            # For each month, load existing data, merge, sort, and save
-            for month_key, new_records in grouped_data.items():
-                file_path = os.path.join(self.history_dir, f'portfolio_history_{month_key.replace("-", "_")}.json')
-                
-                existing_data = []
-                if os.path.exists(file_path):
-                    with open(file_path, 'r') as f:
-                        try:
-                            existing_data = json.load(f)
-                        except json.JSONDecodeError:
-                            pass
-                
-                # Merge logic: convert to dict keyed by date for deduplication
-                merged_dict = {item['date']: item for item in existing_data}
-                # Add/overwrite with new records
-                for item in new_records:
-                    if item['date'] in merged_dict:
-                        if 'timestamp' in item and 'timestamp' in merged_dict[item['date']]:
-                            if item['timestamp'] > merged_dict[item['date']]['timestamp']:
-                                merged_dict[item['date']] = item
-                        else:
-                            merged_dict[item['date']] = item
-                    else:
-                        merged_dict[item['date']] = item
-                
-                # Sort by date
-                sorted_records = sorted(merged_dict.values(), key=lambda x: x.get('date', ''))
-                
-                with open(file_path, 'w') as f:
-                    json.dump(sorted_records, f, indent=2)
-                    
-        except Exception as e:
-            logger.error(f"Error saving history: {e}")
+    def _should_replace(self, existing: Dict[str, Any], incoming: Dict[str, Any]) -> bool:
+        existing_prio = _SOURCE_PRIORITY.get(str(existing.get("source", "")), 0)
+        incoming_prio = _SOURCE_PRIORITY.get(str(incoming.get("source", "")), 0)
+        # Official imports overwrite snapshots; equal priority allows re-import corrections
+        if incoming_prio > existing_prio:
+            return True
+        if incoming_prio < existing_prio:
+            return False
+        inc_ts = incoming.get("timestamp")
+        ext_ts = existing.get("timestamp")
+        if inc_ts is not None and ext_ts is not None:
+            return inc_ts >= ext_ts
+        return True
 
-    def get_history(self) -> List[Dict]:
-        """Get sorted history from all monthly files"""
+    def save_history(self, history: List[Dict[str, Any]]) -> bool:
+        """Save history list into monthly JSON shards using validated YYYY-MM keys."""
+        if not history:
+            return True
+        try:
+            grouped_data: Dict[str, List[Dict[str, Any]]] = {}
+            for item in history:
+                if not isinstance(item, dict) or "date" not in item:
+                    continue
+                parsed = _parse_iso_date(str(item["date"]))
+                if parsed is None:
+                    logger.warning("Skipping history record with invalid date: %r", item.get("date"))
+                    continue
+                normalized_item = dict(item)
+                normalized_item["date"] = parsed.strftime("%Y-%m-%d")
+                month_key = parsed.strftime("%Y_%m")
+                grouped_data.setdefault(month_key, []).append(normalized_item)
+
+            all_ok = True
+            with self._lock:
+                for month_key, new_records in grouped_data.items():
+                    file_path = Path(self.history_dir) / f"portfolio_history_{month_key}.json"
+                    existing_data = load_json(file_path, list)
+                    if not isinstance(existing_data, list):
+                        existing_data = []
+
+                    merged_dict: Dict[str, Dict[str, Any]] = {
+                        item["date"]: item for item in existing_data if isinstance(item, dict) and "date" in item
+                    }
+                    for item in new_records:
+                        date_key = item["date"]
+                        if date_key not in merged_dict or self._should_replace(merged_dict[date_key], item):
+                            merged_dict[date_key] = item
+
+                    sorted_records = sorted(merged_dict.values(), key=lambda x: x.get("date", ""))
+                    if not save_json_atomic(file_path, sorted_records):
+                        all_ok = False
+            return all_ok
+
+        except Exception as exc:
+            logger.error("Error saving history: %s", exc)
+            return False
+
+    def get_history(self) -> List[Dict[str, Any]]:
+        """Return sorted history records from all monthly JSON files."""
         if not os.path.exists(self.history_dir):
             return []
-            
-        all_data = []
+
+        all_data: List[Dict[str, Any]] = []
         try:
-            for filename in os.listdir(self.history_dir):
-                if filename.startswith('portfolio_history_') and filename.endswith('.json'):
-                    filepath = os.path.join(self.history_dir, filename)
-                    with open(filepath, 'r') as f:
-                        try:
-                            month_data = json.load(f)
+            with self._lock:
+                for filename in sorted(os.listdir(self.history_dir)):
+                    if filename.startswith("portfolio_history_") and filename.endswith(".json") and ".corrupt." not in filename:
+                        filepath = Path(self.history_dir) / filename
+                        month_data = load_json(filepath, list)
+                        if isinstance(month_data, list):
                             all_data.extend(month_data)
-                        except json.JSONDecodeError:
-                            logger.error(f"Error decoding JSON in {filename}")
-                            
-            logger.info(f"Loaded {len(all_data)} total history records from monthly files")
-            return sorted(all_data, key=lambda x: x.get('date', ''))
-        except Exception as e:
-            logger.error(f"Error reading history: {e}")
+
+            logger.info("Loaded %d total history records from monthly files", len(all_data))
+            return sorted(all_data, key=lambda x: x.get("date", ""))
+        except Exception as exc:
+            logger.error("Error reading history: %s", exc)
             return []
 
-    def add_snapshot(self, value: float):
-        """Add a single data point for today/now"""
+    def add_snapshot(self, value: float) -> bool:
+        """Add an intraday snapshot for today."""
         now = datetime.now()
-        date_str = now.strftime("%Y-%m-%d")
-        
-        # Check if we already have an entry for today? 
-        # Actually for intra-day logging we might want timestamps.
-        # But for the requested "Performance Chart" which was daily NAV... 
-        # Let's support appending a timestamped value.
-        
         new_point = {
-            'date': date_str,
-            'time': now.strftime("%H:%M:%S"),
-            'value': value,
-            'timestamp': int(now.timestamp() * 1000)
+            "date": now.strftime("%Y-%m-%d"),
+            "time": now.strftime("%H:%M:%S"),
+            "value": float(value),
+            "timestamp": int(now.timestamp() * 1000),
+            "source": "snapshot",
         }
-        
-        # We can just reuse save_history as it now handles merging
-        self.save_history([new_point])
+        return self.save_history([new_point])
 
-# Singleton helper
-_history_manager = None
 
-def get_history_manager():
+# Thread-safe singleton helper
+_history_manager: Optional[HistoryManager] = None
+_history_manager_lock = threading.Lock()
+
+
+def get_history_manager() -> HistoryManager:
     global _history_manager
     if _history_manager is None:
-        _history_manager = HistoryManager()
+        with _history_manager_lock:
+            if _history_manager is None:
+                _history_manager = HistoryManager()
     return _history_manager

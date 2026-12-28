@@ -1,247 +1,326 @@
-
 """
 Financial Goals Service
+Reads canonical normalized portfolio data, dynamic monthly allocations from
+financial_goals.json, and official year-keyed Swiss Pillar 3a limits.
 """
 
-import logging
+from __future__ import annotations
+
 import json
-from pathlib import Path
+import logging
 from datetime import datetime, timedelta
-from typing import Dict, Any
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from .portfolio_schema import get_pillar_3a_limit, normalize_portfolio_data, to_chf
+from .storage import PROJECT_ROOT
+from .wealth_profile import get_wealth_profile_manager
 
 logger = logging.getLogger(__name__)
 
-def calculate_investment_timeline(current: float, target: float, monthly: float, annual_return: float) -> float:
-    """Calculate months needed to reach investment target with compound growth"""
-    if monthly <= 0:
-        return float('inf')
-    
-    # Using future value of annuity formula
-    # FV = PMT * [((1 + r)^n - 1) / r] + PV * (1 + r)^n
-    # Solve for n (months)
-    monthly_rate = annual_return / 12
-    
-    if monthly_rate == 0:
-        # Simple case without compound interest
-        return (target - current) / monthly
-    
-    # Iterative solution (simplified)
-    # Start with simplified estimate to speed up
-    months = 0
-    while months < 600: # Max 50 years check
-        fv = monthly * (((1 + monthly_rate) ** months - 1) / monthly_rate) + current * ((1 + monthly_rate) ** months)
-        if fv >= target:
-            return months
-        months += 1
-    
-    return 600  # Default to 50 years if not achievable
 
-def calculate_retirement_projections(current: float, monthly: float, years: int) -> Dict[str, Any]:
-    """Calculate retirement savings projections with different scenarios"""
-    scenarios = {}
-    
-    for scenario_name, annual_return in [('conservative', 0.05), ('balanced', 0.07), ('growth', 0.09)]:
-        monthly_rate = annual_return / 12
-        months = years * 12
-        
-        # Future value calculation
+def calculate_investment_timeline(current: float, target: float, monthly: float, annual_return: float) -> float:
+    """Calculate months needed to reach investment target with compound growth."""
+    if current >= target:
+        return 0.0
+    if monthly <= 0:
+        return float("inf")
+
+    monthly_rate = annual_return / 12.0
+    if monthly_rate <= 0:
+        return (target - current) / monthly
+
+    for months in range(1, 601):
+        fv = (
+            monthly * (((1.0 + monthly_rate) ** months - 1.0) / monthly_rate)
+            + current * ((1.0 + monthly_rate) ** months)
+        )
+        if fv >= target:
+            return float(months)
+    return 600.0
+
+
+def calculate_retirement_projections(
+    current: float,
+    monthly: float,
+    years: int,
+    return_rates: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
+    """Calculate retirement savings projections with configurable return scenarios."""
+    rates = return_rates or {
+        "conservative": 0.04,
+        "balanced": 0.06,
+        "growth": 0.08,
+    }
+    years = max(0, int(years))
+    months = years * 12
+    scenarios: Dict[str, Any] = {}
+
+    for scenario_name, annual_return in rates.items():
+        monthly_rate = annual_return / 12.0
         if monthly_rate == 0:
             projected_value = current + (monthly * months)
         else:
             projected_value = (
-                monthly * (((1 + monthly_rate) ** months - 1) / monthly_rate) + 
-                current * ((1 + monthly_rate) ** months)
+                monthly * (((1.0 + monthly_rate) ** months - 1.0) / monthly_rate)
+                + current * ((1.0 + monthly_rate) ** months)
             )
-        
+        total_contributions = monthly * months
         scenarios[scenario_name] = {
-            'projected_value': int(projected_value),
-            'annual_return': f"{annual_return*100:.0f}%",
-            'total_contributions': int(monthly * months),
-            'growth': int(projected_value - current - (monthly * months))
+            "projected_value": int(projected_value),
+            "annual_return": f"{annual_return * 100:.0f}%",
+            "total_contributions": int(total_contributions),
+            "growth": int(projected_value - current - total_contributions),
         }
-    
+
     return scenarios
 
-def get_goal_progress_data(portfolio_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Generate comprehensive financial goal tracking with Swiss context"""
+
+def _sum_pillar_3a_assets(manual_assets: list) -> float:
+    total = 0.0
+    for asset in manual_assets:
+        if not isinstance(asset, dict):
+            continue
+        blob = " ".join(
+            str(asset.get(k) or "")
+            for k in ("name", "category", "institution", "description")
+        ).lower()
+        if any(marker in blob for marker in ("3a", "pillar_3a", "pillar 3a", "viac", "finpension")):
+            total += to_chf(asset.get("balance", 0.0), asset.get("currency", "CHF"))
+    return total
+
+
+def get_goal_progress_data(portfolio_data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Generate comprehensive financial goal tracking with Swiss context."""
     try:
-        current_portfolio_value = portfolio_data.get('total_value', 0)
-        
-        # Load goals from configuration file
-        # Assuming financial_goals.json is in the project root (parent of services dir -> app -> manager)
-        # Note: Adjust path based on deployment
-        goals_file = Path(__file__).parent.parent.parent / 'financial_goals.json'
-        
+        norm = normalize_portfolio_data(portfolio_data)
+        prof_mgr = get_wealth_profile_manager()
+        profile = prof_mgr.get_profile()
+        p3a_status = prof_mgr.get_pillar_3a_status()
+        ibkr_invested = norm["total_value_chf"]
+        cash_chf = norm["total_cash_chf"]
+        manual_total = norm["manual_assets_total_chf"]
+        total_portfolio_value = ibkr_invested + manual_total
+
+        # Emergency fund: prefer manual assets tagged purpose='emergency_fund'
+        ef_tagged = sum(
+            to_chf(a.get("balance", 0.0), a.get("currency", "CHF"))
+            for a in norm["manual_assets"]
+            if isinstance(a, dict) and str(a.get("purpose") or "").lower() == "emergency_fund"
+        )
+        edu_tagged = sum(
+            to_chf(a.get("balance", 0.0), a.get("currency", "CHF"))
+            for a in norm["manual_assets"]
+            if isinstance(a, dict) and str(a.get("purpose") or "").lower() == "education_fund"
+        )
+        ulip_tagged = sum(
+            to_chf(a.get("balance", 0.0), a.get("currency", "CHF"))
+            for a in norm["manual_assets"]
+            if isinstance(a, dict) and str(a.get("purpose") or "").lower() == "ulip_locked"
+        )
+        pillar_3a_balance = _sum_pillar_3a_assets(norm["manual_assets"])
+        pillar_3a_limit = p3a_status["annual_limit_chf"]
+        ms_cfg = profile.get("milestones", {})
+        ef_target_profile = float(ms_cfg.get("emergency_fund", {}).get("target_chf", 30000.0))
+        effective_ef_current = ef_tagged if ef_tagged > 0 else cash_chf
+
+        goals_file = PROJECT_ROOT / "financial_goals.json"
         if goals_file.exists():
-            with open(goals_file, 'r', encoding='utf-8') as f:
-                goals_config = json.load(f)
-                
-            # Extract user profile
-            profile = goals_config.get('user_profile', {})
-            monthly_investment = profile.get('monthly_investment_total', 888)
-            ibkr_monthly = profile.get('ibkr_monthly_allocation', 300)
-            current_age = profile.get('current_age', 35)
-            retirement_age = profile.get('retirement_age', 65)
-            monthly_expenses = profile.get('monthly_expenses', 3333)
-            
-            # Extract projections settings
-            projections = goals_config.get('projections', {})
-            estimated_annual_return = projections.get('default_return_assumption', 0.06)
-            
-            # Load goals from config and filter enabled ones
-            configured_goals = {}
-            for goal_key, goal_data in goals_config.get('goals', {}).items():
-                if goal_data.get('enabled', True):  # Only include enabled goals
-                    configured_goals[goal_key] = goal_data.copy()
-                    
-                    # Calculate current value based on calculation method
-                    calc_method = goal_data.get('calculation_method', 'portfolio_value')
-                    
-                    if calc_method == 'cash_based':
-                        # Emergency fund based on cash position
-                        configured_goals[goal_key]['current'] = min(
-                            portfolio_data.get('cash', 0) * 3, 
-                            goal_data['target']
-                        )
-                    elif calc_method == 'annual_contributions':
-                        # Annual investment target based on months elapsed
-                        months_elapsed = datetime.now().month
-                        configured_goals[goal_key]['current'] = monthly_investment * months_elapsed
-                    elif calc_method == 'pillar_3a':
-                        # Pillar 3a tracking (would need separate tracking)
-                        configured_goals[goal_key]['current'] = 0  # Placeholder
-                    else:  # portfolio_value or default
-                        configured_goals[goal_key]['current'] = current_portfolio_value
-            
-            goals = configured_goals
-            
+            with open(goals_file, "r", encoding="utf-8") as fh:
+                goals_config = json.load(fh)
+
+            profile = goals_config.get("user_profile", {})
+            ibkr_monthly = float(profile.get("ibkr_monthly_allocation", 300))
+            viac_monthly = float(profile.get("viac_monthly_allocation", 388))
+            ubs_monthly = float(profile.get("ubs_monthly_allocation", 200))
+            monthly_investment = float(
+                profile.get("monthly_investment_total", ibkr_monthly + viac_monthly + ubs_monthly)
+            )
+            current_age = int(profile.get("current_age", 35))
+            retirement_age = int(profile.get("retirement_age", 65))
+
+            proj_cfg = goals_config.get("projections", {})
+            estimated_annual_return = float(proj_cfg.get("default_return_assumption", 0.06))
+            return_rates = {
+                "conservative": float(proj_cfg.get("annual_return_conservative", 0.04)),
+                "balanced": float(proj_cfg.get("annual_return_moderate", 0.06)),
+                "growth": float(proj_cfg.get("annual_return_aggressive", 0.08)),
+            }
+
+            goals: Dict[str, Dict[str, Any]] = {}
+            for goal_key, goal_data in goals_config.get("goals", {}).items():
+                if not goal_data.get("enabled", True):
+                    continue
+                item = goal_data.copy()
+                calc_method = item.get("calculation_method", "portfolio_value")
+                target = float(item.get("target") or 0.0)
+
+                if calc_method == "cash_based":
+                    item["current"] = round(effective_ef_current, 2)
+                    if goal_key == "emergency_fund":
+                        item["target"] = ef_target_profile
+                        item["ring_fenced"] = ef_tagged > 0
+                elif calc_method == "annual_contributions":
+                    months_elapsed = datetime.now().month
+                    item["current"] = round(monthly_investment * months_elapsed, 2)
+                elif calc_method == "pillar_3a":
+                    item["current"] = round(p3a_status["total_contributed_chf"], 2)
+                    item["target"] = pillar_3a_limit
+                else:
+                    item["current"] = round(total_portfolio_value, 2)
+
+                goals[goal_key] = item
+
+            # Ensure Wealth OS milestones are always surfaced
+            if "son_education" not in goals:
+                edu_cfg = ms_cfg.get("son_education", {})
+                goals["son_education"] = {
+                    "title": edu_cfg.get("title", "Son's Higher Education"),
+                    "target": float(edu_cfg.get("target_chf", 100000.0)),
+                    "current": round(edu_tagged, 2),
+                    "priority": edu_cfg.get("priority", "High"),
+                    "timeline": str(edu_cfg.get("target_year", 2041)),
+                    "calculation_method": "education_fund",
+                    "enabled": True,
+                }
+            if "ulip_maturity" not in goals:
+                ulip_cfg = ms_cfg.get("ulip_maturity", {})
+                expected_chf = to_chf(float(ulip_cfg.get("expected_inr", 4070000.0)), "INR")
+                goals["ulip_maturity"] = {
+                    "title": ulip_cfg.get("title", "Kotak ULIP Maturity -> CHF"),
+                    "target": round(expected_chf, 2),
+                    "current": round(ulip_tagged if ulip_tagged > 0 else expected_chf, 2),
+                    "priority": ulip_cfg.get("priority", "Medium"),
+                    "timeline": str(ulip_cfg.get("maturity_date", "2029-12-01")),
+                    "calculation_method": "ulip_locked",
+                    "enabled": True,
+                }
         else:
-            # Fallback to hardcoded goals if file doesn't exist
-            logger.warning(f"Goals configuration file not found: {goals_file}. Using defaults.")
-            monthly_investment = 888
-            ibkr_monthly = 300
+            logger.warning("Goals configuration file not found: %s. Using defaults.", goals_file)
+            ibkr_monthly = 300.0
+            viac_monthly = 388.0
+            ubs_monthly = 200.0
+            monthly_investment = ibkr_monthly + viac_monthly + ubs_monthly
             current_age = 35
             retirement_age = 65
             estimated_annual_return = 0.06
-            
+            return_rates = {"conservative": 0.04, "balanced": 0.06, "growth": 0.08}
+            current_year = datetime.now().year
             goals = {
-                'emergency_fund': {
-                    'title': 'Emergency Fund (6 Months)',
-                    'target': 20000,  # CHF 20k for 6 months expenses
-                    'current': min(portfolio_data.get('cash', 0) * 3, 20000),  # Estimate from cash position
-                    'priority': 'High',
-                    'timeline': 'Next 12 months',
-                    'description': 'Maintain liquid emergency fund covering 6 months of living expenses'
+                "emergency_fund": {
+                    "title": "Emergency Fund (6 Months)",
+                    "target": 20000,
+                    "current": round(cash_chf, 2),
+                    "priority": "High",
+                    "timeline": "Next 12 months",
+                    "calculation_method": "cash_based",
+                    "description": "Maintain liquid emergency fund covering 6 months of living expenses",
                 },
-                'investment_milestone_10k': {
-                    'title': 'First Investment Milestone',
-                    'target': 10000,
-                    'current': current_portfolio_value,
-                    'priority': 'Medium',
-                    'timeline': 'Next 6-12 months',
-                    'description': 'Reach CHF 10,000 in total investment portfolio'
+                "investment_milestone_10k": {
+                    "title": "First Investment Milestone",
+                    "target": 10000,
+                    "current": round(total_portfolio_value, 2),
+                    "priority": "Medium",
+                    "timeline": "Next 6-12 months",
+                    "calculation_method": "portfolio_value",
+                    "description": "Reach CHF 10,000 in total investment portfolio",
                 },
-                'investment_milestone_50k': {
-                    'title': 'Major Investment Milestone',
-                    'target': 50000,
-                    'current': current_portfolio_value,
-                    'priority': 'Medium',
-                    'timeline': '3-5 years',
-                    'description': 'Build substantial CHF 50,000 investment portfolio'
+                "annual_investment_target": {
+                    "title": f"Annual Investment Target {current_year}",
+                    "target": monthly_investment * 12,
+                    "current": round(monthly_investment * datetime.now().month, 2),
+                    "priority": "High",
+                    "timeline": f"End of {current_year}",
+                    "calculation_method": "annual_contributions",
+                    "description": f"Maintain CHF {monthly_investment:,.0f} monthly systematic investment",
                 },
-                'retirement_savings': {
-                    'title': 'Retirement Savings Target',
-                    'target': 500000,  # Conservative CHF 500k retirement goal
-                    'current': current_portfolio_value,
-                    'priority': 'High',
-                    'timeline': f'{retirement_age - current_age} years',
-                    'description': f'Accumulate CHF 500,000 by age {retirement_age} through systematic investing'
-                },
-                'annual_investment_target': {
-                    'title': 'Annual Investment Target',
-                    'target': 10656,  # CHF 888 * 12 months
-                    'current': portfolio_data.get('annual_invested', monthly_investment * 9),  # Estimate based on current month
-                    'priority': 'High',
-                    'timeline': 'End of 2025',
-                    'description': 'Maintain CHF 888 monthly systematic investment (Viac + UBS + IBKR)'
-                }
             }
-        
-        years_to_retirement = retirement_age - current_age
-        
-        # Calculate progress percentages and projections
+
+        years_to_retirement = max(0, retirement_age - current_age)
+
         for goal_key, goal in goals.items():
-            goal['progress'] = min((goal['current'] / goal['target']) * 100, 100)
-            goal['remaining'] = max(goal['target'] - goal['current'], 0)
-            
-            # Project completion timeline based on current savings rate
-            if goal['remaining'] > 0 and monthly_investment > 0:
-                # Use calculation method from goal config if available
-                calc_method = goal.get('calculation_method', 'portfolio_value')
-                
-                if calc_method == 'cash_based' or goal_key == 'emergency_fund':
-                    # Emergency fund built from cash/bonds
-                    months_to_goal = goal['remaining'] / (monthly_investment * 0.1)  # 10% to emergency fund
-                elif calc_method == 'annual_contributions' or goal_key == 'annual_investment_target':
-                    # Annual target based on remaining months in year
-                    remaining_months = 12 - datetime.now().month
-                    months_to_goal = remaining_months
+            target = float(goal.get("target") or 0.0)
+            current = float(goal.get("current") or 0.0)
+            progress = min((current / target) * 100.0, 100.0) if target > 0 else 0.0
+            remaining = max(target - current, 0.0)
+            goal["progress"] = round(progress, 2)
+            goal["progress_pct"] = round(progress, 2)
+            goal["remaining"] = round(remaining, 2)
+
+            if remaining <= 0 and target > 0:
+                goal["months_to_goal"] = 0
+                goal["projected_completion"] = "Achieved"
+            elif remaining > 0 and monthly_investment > 0:
+                calc_method = goal.get("calculation_method", "portfolio_value")
+                if calc_method == "cash_based" or goal_key == "emergency_fund":
+                    months_to_goal = remaining / max(1.0, monthly_investment * 0.1)
+                elif calc_method == "annual_contributions" or goal_key == "annual_investment_target":
+                    months_to_goal = float(max(0, 12 - datetime.now().month))
                 else:
-                    # Investment goals based on portfolio growth + contributions
                     months_to_goal = calculate_investment_timeline(
-                        goal['current'], 
-                        goal['target'], 
-                        monthly_investment, 
-                        estimated_annual_return
+                        current, target, monthly_investment, estimated_annual_return
                     )
-                
-                goal['projected_completion'] = (datetime.now() + timedelta(days=months_to_goal * 30.44)).strftime('%B %Y')
+                goal["months_to_goal"] = None if months_to_goal == float("inf") else round(months_to_goal, 1)
+                if months_to_goal < 600:
+                    goal["projected_completion"] = (
+                        datetime.now() + timedelta(days=months_to_goal * 30.44)
+                    ).strftime("%B %Y")
+                else:
+                    goal["projected_completion"] = "50+ years"
             else:
-                goal['projected_completion'] = 'Achieved' if goal['progress'] >= 100 else 'On track'
-        
-        # Swiss retirement planning context
+                goal["months_to_goal"] = None
+                goal["projected_completion"] = "On track"
+
         pillar_breakdown = {
-            'pillar_1': {
-                'title': 'AHV (1st Pillar)',
-                'estimated_monthly': 2500,  # CHF estimate at retirement
-                'description': 'State pension - automatic deductions from salary'
+            "pillar_1": {
+                "title": "AHV (1st Pillar)",
+                "estimated_monthly": 2500,
+                "description": "State pension - automatic deductions from salary",
             },
-            'pillar_2': {
-                'title': 'Occupational Pension (2nd Pillar)',
-                'estimated_monthly': 3000,  # CHF estimate based on salary
-                'description': 'Employer pension fund contributions'
+            "pillar_2": {
+                "title": "Occupational Pension (2nd Pillar)",
+                "estimated_monthly": 3000,
+                "description": "Employer pension fund contributions",
             },
-            'pillar_3a': {
-                'title': '3a Tax-Advantaged Savings',
-                'current_annual_limit': 7056,  # 2025 limit for employees
-                'description': 'Tax-deductible retirement savings (Viac allocation)'
+            "pillar_3a": {
+                "title": "3a Tax-Advantaged Savings",
+                "current_annual_limit": pillar_3a_limit,
+                "current_balance_chf": round(pillar_3a_balance, 2),
+                "ytd_contributed_chf": p3a_status["total_contributed_chf"],
+                "ytd_remaining_room_chf": p3a_status["remaining_room_chf"],
+                "is_maxed": p3a_status["is_maxed"],
+                "by_provider": p3a_status["by_provider"],
+                "description": f"Tax-deductible retirement savings ({datetime.now().year} limit: CHF {pillar_3a_limit:,})",
             },
-            'pillar_3b': {
-                'title': '3b Free Investment (IBKR)',
-                'monthly_allocation': ibkr_monthly,
-                'description': 'Flexible investment strategy via Interactive Brokers'
-            }
+            "pillar_3b": {
+                "title": "3b Free Investment (IBKR)",
+                "monthly_allocation": ibkr_monthly,
+                "description": "Flexible investment strategy via Interactive Brokers",
+            },
         }
-        
+
         return {
-            'goals': goals,
-            'pillar_system': pillar_breakdown,
-            'monthly_breakdown': {
-                'total_investment': monthly_investment,
-                'viac_3a': 350,  # CHF
-                'ubs_savings': 238,  # CHF  
-                'ibkr_investment': 300  # CHF
+            "connected": norm["connected"],
+            "goals": goals,
+            "pillar_system": pillar_breakdown,
+            "monthly_breakdown": {
+                "total_investment": monthly_investment,
+                "viac_3a": viac_monthly,
+                "ubs_savings": ubs_monthly,
+                "ibkr_investment": ibkr_monthly,
             },
-            'projections': calculate_retirement_projections(
-                current_portfolio_value, 
-                monthly_investment, 
-                years_to_retirement
-            )
+            "projections": calculate_retirement_projections(
+                total_portfolio_value,
+                monthly_investment,
+                years_to_retirement,
+                return_rates=return_rates,
+            ),
         }
-        
-    except Exception as e:
-        logger.error(f"Error calculating goal progress: {e}")
+
+    except Exception as exc:
+        logger.error("Error calculating goal progress: %s", exc)
         return {
-            'goals': {},
-            'error': str(e)
+            "connected": False,
+            "goals": {},
+            "error": str(exc),
         }

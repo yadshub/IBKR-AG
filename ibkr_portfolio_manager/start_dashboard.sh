@@ -111,7 +111,7 @@ print_info "Check logs/enhanced_dashboard.log for detailed logs"
 echo
 
 # Start the dashboard
-python3 dashboard/app.py
+python3 production_dashboard.py
 
 echo
 echo "Dashboard stopped."

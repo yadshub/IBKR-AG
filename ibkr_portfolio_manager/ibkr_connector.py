@@ -26,6 +26,7 @@ except ImportError:
     raise
 
 from config import IBKR_CONFIG
+from dashboard_app.services.portfolio_schema import convert_to_chf, get_security_info
 
 
 class IBKRConnector:
@@ -38,6 +39,7 @@ class IBKRConnector:
     def __init__(self):
         self.connected = False
         self.monitoring = False
+        self.simulation_mode = False
         self.host = IBKR_CONFIG.get('host', '127.0.0.1')
         self.port = IBKR_CONFIG.get('port', 7496)
         self.client_id = IBKR_CONFIG.get('client_id', 25)
@@ -88,6 +90,7 @@ class IBKRConnector:
         return {
             'connected': self.connected,
             'monitoring': self.monitoring,
+            'simulation': self.simulation_mode,
             'trading_mode': self.trading_mode,
             'port': self.port,
             'timestamp': datetime.now().isoformat(),
@@ -103,6 +106,7 @@ class IBKRConnector:
                 self.ib.connectAsync(self.host, self.port, clientId=self.client_id, timeout=10),
                 timeout=15.0,
             )
+            self.simulation_mode = False
             self.connected = True
             self.logger.info("Connected to IBKR")
             self._fetch_initial_data()
@@ -111,6 +115,7 @@ class IBKRConnector:
         except Exception as e:
             self.logger.error(f"Failed to connect to IBKR: {e}")
             self.connected = False
+            self.simulation_mode = True
             self.logger.warning("⚠️ Falling back to SIMULATION MODE")
             self._simulate_mock_data()
             self.connected = True
@@ -121,8 +126,10 @@ class IBKRConnector:
         try:
             if self.connected:
                 self.monitoring = False
-                self._run_on_ib_loop(self._async_disconnect(), timeout=10.0)
+                if not self.simulation_mode:
+                    self._run_on_ib_loop(self._async_disconnect(), timeout=10.0)
                 self.connected = False
+                self.simulation_mode = False
                 self.logger.info("Disconnected from IBKR")
         except Exception as e:
             self.logger.error(f"Error during disconnect: {e}")
@@ -154,59 +161,87 @@ class IBKRConnector:
 
     # ── Data cache ────────────────────────────────────────────────────────
 
+    async def _async_read_ib_snapshot(self):
+        """Read portfolio items and account summary safely on the IB event loop."""
+        return list(self.ib.portfolio()), list(self.ib.accountSummary())
+
     def _update_cached_data(self):
         """Refresh cached account summary and positions from IB object."""
         try:
-            # Read from ib object (not thread-locked — runs on IB data that is
-            # already in memory; ib.portfolio() / ib.accountSummary() are list reads)
-            portfolio_items = self.ib.portfolio()
+            portfolio_items, summary_items = self._run_on_ib_loop(
+                self._async_read_ib_snapshot(), timeout=10.0
+            )
             if not portfolio_items:
                 self.logger.warning("_update_cached_data: portfolio() is empty")
                 return
 
-            total_market_value = sum(float(i.marketValue or 0) for i in portfolio_items)
-            total_unrealized_pnl = sum(float(i.unrealizedPNL or 0) for i in portfolio_items)
+            total_market_value = 0.0
+            total_unrealized_pnl = 0.0
+            new_positions = []
+
+            for i in portfolio_items:
+                if i.position == 0:
+                    continue
+                currency = (i.contract.currency or 'CHF').upper()
+                mv_local = float(i.marketValue or 0)
+                pnl_local = float(i.unrealizedPNL or 0)
+                mv_chf, _ = convert_to_chf(mv_local, currency)
+                pnl_chf, _ = convert_to_chf(pnl_local, currency)
+                total_market_value += mv_chf
+                total_unrealized_pnl += pnl_chf
+
+                sec = get_security_info(i.contract.symbol, currency)
+                desc = i.contract.description or i.contract.localSymbol or i.contract.symbol
+                new_positions.append({
+                    'Symbol': i.contract.symbol,
+                    'Description': desc,
+                    'CorporateName': sec.get('name', desc) if sec.get('name') != i.contract.symbol.upper() else desc,
+                    'Position': i.position,
+                    'Market Price': float(i.marketPrice or 0),
+                    'Market Value': mv_local,
+                    'Market Value CHF': round(mv_chf, 2),
+                    'Unrealized PnL': pnl_local,
+                    'Unrealized PnL CHF': round(pnl_chf, 2),
+                    'Average Cost': float(i.averageCost or 0),
+                    'Currency': currency,
+                })
 
             total_cash = 0.0
-            for item in self.ib.accountSummary():
-                if item.tag == 'TotalCashValue' and item.currency == 'CHF':
-                    total_cash = float(item.value)
-                    break
+            base_cash = None
+            chf_cash = None
+            other_cash_sum = 0.0
+            for item in summary_items:
+                if item.tag == 'TotalCashValue':
+                    try:
+                        val = float(item.value)
+                    except (TypeError, ValueError):
+                        continue
+                    ccy = (item.currency or '').upper()
+                    if ccy == 'CHF':
+                        chf_cash = val
+                    elif ccy == 'BASE':
+                        base_cash = val
+                    elif ccy:
+                        cash_chf, _ = convert_to_chf(val, ccy)
+                        other_cash_sum += cash_chf
+
+            if chf_cash is not None:
+                total_cash = chf_cash
+            elif base_cash is not None:
+                total_cash = base_cash
+            else:
+                total_cash = other_cash_sum
 
             account_id = portfolio_items[0].account
 
             new_summary = {
                 'account_id': account_id,
-                'total_value': total_market_value,
-                'total_cash': total_cash,
-                'unrealized_pnl': total_unrealized_pnl,
-                'positions_count': sum(1 for i in portfolio_items if i.position != 0),
+                'total_value': round(total_market_value, 2),
+                'total_cash': round(total_cash, 2),
+                'unrealized_pnl': round(total_unrealized_pnl, 2),
+                'positions_count': len(new_positions),
+                'currency': 'CHF',
             }
-
-            KNOWN_NAMES = {
-                'ABBN': 'ABB Ltd',
-                'CHSPI': 'iShares Core SPI ETF',
-                'NESN': 'Nestlé S.A.',
-                'NOVN': 'Novartis AG',
-                'ROG': 'Roche Holding AG',
-                'ROP': 'Roche Holding AG',
-                'UBSG': 'UBS Group AG'
-            }
-
-            new_positions = [
-                {
-                    'Symbol': i.contract.symbol,
-                    'Description': i.contract.description or i.contract.localSymbol or i.contract.symbol,
-                    'CorporateName': KNOWN_NAMES.get(i.contract.symbol, i.contract.description or i.contract.localSymbol or i.contract.symbol),
-                    'Position': i.position,
-                    'Market Price': float(i.marketPrice or 0),
-                    'Market Value': float(i.marketValue or 0),
-                    'Unrealized PnL': float(i.unrealizedPNL or 0),
-                    'Average Cost': float(i.averageCost or 0),
-                    'Currency': i.contract.currency,
-                }
-                for i in portfolio_items if i.position != 0
-            ]
 
             with self._lock:
                 self._account_summary = new_summary
@@ -214,7 +249,7 @@ class IBKRConnector:
                 self._last_update = datetime.now()
 
             self.logger.info(
-                f"Cached {len(new_positions)} positions, total={total_market_value:,.2f}"
+                f"Cached {len(new_positions)} positions, total=CHF {total_market_value:,.2f}"
             )
 
         except Exception as e:
@@ -223,7 +258,7 @@ class IBKRConnector:
     # ── Simulation mode ───────────────────────────────────────────────────
 
     def _is_simulation_mode(self) -> bool:
-        return '(SIM)' in str(self._account_summary.get('account_id', ''))
+        return self.simulation_mode or '(SIM)' in str(self._account_summary.get('account_id', ''))
 
     def _simulate_mock_data(self):
         with self._lock:
@@ -563,12 +598,15 @@ class IBKRConnector:
 # ── Global singleton ──────────────────────────────────────────────────────────
 
 _ibkr_connector: Optional[IBKRConnector] = None
+_ibkr_connector_lock = threading.Lock()
 
 
 def get_ibkr_connector() -> IBKRConnector:
     global _ibkr_connector
     if _ibkr_connector is None:
-        _ibkr_connector = IBKRConnector()
+        with _ibkr_connector_lock:
+            if _ibkr_connector is None:
+                _ibkr_connector = IBKRConnector()
     return _ibkr_connector
 
 

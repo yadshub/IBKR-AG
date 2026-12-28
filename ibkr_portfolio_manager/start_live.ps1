@@ -25,13 +25,16 @@ $env:TRADING_MODE = "live"
 # Change to script directory
 Set-Location $PSScriptRoot
 
+# Prefer .venv Python if created via setup_uv.ps1
+$pythonExe = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
+
 # Check if Python is available
 try {
-    $pythonVersion = python --version 2>&1
-    Write-Host "Python version: $pythonVersion" -ForegroundColor Green
+    $pythonVersion = & $pythonExe --version 2>&1
+    Write-Host "Python executable: $pythonExe ($pythonVersion)" -ForegroundColor Green
 } catch {
     Write-Host "ERROR: Python is not installed or not in PATH" -ForegroundColor Red
-    Write-Host "Please install Python 3.8+ and try again"
+    Write-Host "Please install Python 3.10+ and try again"
     Read-Host "Press Enter to exit"
     exit 1
 }
@@ -53,7 +56,7 @@ Write-Host ""
 
 # Start the production dashboard
 try {
-    python production_dashboard.py
+    & $pythonExe production_dashboard.py
 } catch {
     Write-Host "ERROR: Failed to start dashboard" -ForegroundColor Red
     Write-Host $_.Exception.Message

@@ -17,14 +17,14 @@ if current_dir not in sys.path:
     sys.path.append(current_dir)
 
 from dashboard_app import app, socketio
-from config import DASHBOARD_CONFIG
+from config import DASHBOARD_CONFIG, LOGGING_CONFIG
 
 # Configure logging
 logging.basicConfig(
-    level=getattr(logging, DASHBOARD_CONFIG.get('LOG_LEVEL', 'INFO')),
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=getattr(logging, str(LOGGING_CONFIG.get('level', 'INFO')).upper(), logging.INFO),
+    format=LOGGING_CONFIG.get('format', '%(asctime)s - %(name)s - %(levelname)s - %(message)s'),
     handlers=[
-        logging.FileHandler("dashboard_enhanced.log"),
+        logging.FileHandler("dashboard_enhanced.log", encoding="utf-8"),
         logging.StreamHandler()
     ]
 )
@@ -32,9 +32,9 @@ logger = logging.getLogger(__name__)
 
 if __name__ == '__main__':
     try:
-        host = DASHBOARD_CONFIG.get('HOST', '0.0.0.0')
-        port = int(os.environ.get('PORT', DASHBOARD_CONFIG.get('PORT', 5000)))
-        debug = DASHBOARD_CONFIG.get('DEBUG', False)
+        host = os.environ.get('HOST', DASHBOARD_CONFIG.get('host', '127.0.0.1'))
+        port = int(os.environ.get('PORT', DASHBOARD_CONFIG.get('port', 5000)))
+        debug = bool(DASHBOARD_CONFIG.get('debug', False))
         
         logger.info(f"Starting IBKR Enhanced Dashboard on {host}:{port}")
         logger.info("Initializing application components...")

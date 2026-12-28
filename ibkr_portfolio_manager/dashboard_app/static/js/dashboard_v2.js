@@ -1,4 +1,44 @@
 
+// ===== SECURITY & SANITIZATION HELPERS =====
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeUrl(url) {
+    if (!url || typeof url !== 'string') return '#';
+    const trimmed = url.trim();
+    if (trimmed === '#' || trimmed === '') return '#';
+    try {
+        const parsed = new URL(trimmed, window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.href;
+        }
+    } catch (_) {
+        return '#';
+    }
+    return '#';
+}
+
+function safeMarkdown(markdownText) {
+    const raw = markdownText === null || markdownText === undefined ? '' : String(markdownText);
+    if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
+        return DOMPurify.sanitize(marked.parse(raw));
+    }
+    return escapeHtml(raw).replace(/\n/g, '<br>');
+}
+
+window.clearEvaluationChat = function () {
+    const container = document.getElementById('eval-chat-messages');
+    if (container) container.innerHTML = '';
+    window.evaluationChatHistory = [];
+};
+
 // ===== SIDEBAR AND SECTION NAVIGATION =====
 function toggleSidebar() {
     const sidebar = document.getElementById('sidebar');
@@ -149,12 +189,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
         socket.on('connect', function () {
             console.log('✅ WebSocket connected successfully');
-            // Do NOT optimistically set connection status to true here. 
-            // Wait for 'connection_status' event from backend.
+            isConnected = true;
         });
 
         socket.on('disconnect', function () {
             console.log('❌ WebSocket disconnected');
+            isConnected = false;
             if (window.updateConnectionStatus) window.updateConnectionStatus({ connected: false });
         });
 
@@ -383,46 +423,46 @@ function renderActionItems(items, filter = 'all') {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
                     <div style="flex: 1;">
                         <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
-                            <i class="fas ${iconClass}" style="color: ${priorityColor}; font-size: 18px;"></i>
-                            <span style="font-weight: 600; font-size: 1rem; ${isCompleted ? 'text-decoration: line-through;' : ''}">${item.title}</span>
+                            <i class="fas ${escapeHtml(iconClass)}" style="color: ${priorityColor}; font-size: 18px;"></i>
+                            <span style="font-weight: 600; font-size: 1rem; ${isCompleted ? 'text-decoration: line-through;' : ''}">${escapeHtml(item.title)}</span>
                             <span style="font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; 
                                          background: ${priorityColor}20; color: ${priorityColor};">
-                                ${priorityLabel}
+                                ${escapeHtml(priorityLabel)}
                             </span>
                             ${isInProgress ? '<span class="md-chip" style="font-size: 0.7rem; background: var(--md-sys-color-tertiary-container);"><i class="fas fa-spinner fa-spin"></i> In Progress</span>' : ''}
                         </div>
                         <p style="color: var(--md-sys-color-on-surface-variant); margin: 0 0 8px 30px; font-size: 0.9rem;">
-                            ${item.description}
+                            ${escapeHtml(item.description)}
                         </p>
                         ${item.impact ? `
                             <p style="color: var(--md-sys-color-primary); margin: 0 0 8px 30px; font-size: 0.85rem; font-weight: 500;">
-                                <i class="fas fa-bolt" style="margin-right: 4px;"></i> ${item.impact}
+                                <i class="fas fa-bolt" style="margin-right: 4px;"></i> ${escapeHtml(item.impact)}
                             </p>
                         ` : ''}
                         ${item.action_text ? `
                             <p style="color: var(--md-sys-color-outline); margin: 0 0 0 30px; font-size: 0.8rem;">
-                                <i class="fas fa-arrow-right" style="margin-right: 4px;"></i> ${item.action_text}
+                                <i class="fas fa-arrow-right" style="margin-right: 4px;"></i> ${escapeHtml(item.action_text)}
                             </p>
                         ` : ''}
                     </div>
                     <div style="display: flex; gap: 8px; flex-shrink: 0;">
                         ${!isCompleted ? `
                             ${!isInProgress ? `
-                                <button class="md-icon-btn" title="Start" onclick="startActionItem('${item.id}')" 
+                                <button class="md-icon-btn" title="Start" data-action="start" data-item-id="${escapeHtml(item.id)}"
                                         style="background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container);">
                                     <i class="fas fa-play"></i>
                                 </button>
                             ` : ''}
-                            <button class="md-icon-btn" title="Complete" onclick="completeActionItem('${item.id}')" 
+                            <button class="md-icon-btn" title="Complete" data-action="complete" data-item-id="${escapeHtml(item.id)}"
                                     style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
                                 <i class="fas fa-check"></i>
                             </button>
-                            <button class="md-icon-btn" title="Dismiss" onclick="dismissActionItem('${item.id}')" 
+                            <button class="md-icon-btn" title="Dismiss" data-action="dismiss" data-item-id="${escapeHtml(item.id)}"
                                     style="background: var(--md-sys-color-surface-variant); color: var(--md-sys-color-on-surface-variant);">
                                 <i class="fas fa-times"></i>
                             </button>
                         ` : `
-                            <button class="md-icon-btn" title="Reset" onclick="resetActionItem('${item.id}')" 
+                            <button class="md-icon-btn" title="Reset" data-action="reset" data-item-id="${escapeHtml(item.id)}"
                                     style="background: var(--md-sys-color-surface-variant); color: var(--md-sys-color-on-surface-variant);">
                                 <i class="fas fa-undo"></i>
                             </button>
@@ -434,6 +474,16 @@ function renderActionItems(items, filter = 'all') {
     }).join('');
 
     container.innerHTML = itemsHtml;
+    container.querySelectorAll('button[data-action][data-item-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const action = btn.getAttribute('data-action');
+            const id = btn.getAttribute('data-item-id');
+            if (action === 'start') startActionItem(id);
+            else if (action === 'complete') completeActionItem(id);
+            else if (action === 'dismiss') dismissActionItem(id);
+            else if (action === 'reset') resetActionItem(id);
+        });
+    });
 }
 
 async function completeActionItem(itemId) {
@@ -1653,10 +1703,10 @@ function updatePerformanceChart(value, historyData = null) {
     data.labels.push(now);
     data.datasets[0].data.push(value);
 
-    // Limit visible points to prevent overcrowding
+    // Limit visible points to prevent unbounded memory growth
     if (data.labels.length > 50) {
-        // data.labels.shift();
-        // data.datasets[0].data.shift();
+        data.labels.shift();
+        data.datasets[0].data.shift();
     }
 
     performanceChart.update('none');
@@ -1726,6 +1776,10 @@ function openExportModal() {
 }
 
 function showExportModal() {
+    // Prevent duplicate modals on repeated clicks
+    const existingModal = document.getElementById('export-modal');
+    if (existingModal) existingModal.remove();
+
     // Create enhanced export modal with Swiss tax options
     const modalHtml = `
                     <div class="modal" id="export-modal" style="display: block;">
@@ -1739,12 +1793,20 @@ function showExportModal() {
                                     <label for="export-type"><strong>Export Type:</strong></label>
                                     <select id="export-type" class="form-control" onchange="updateExportOptions()">
                                         <option value="portfolio">Portfolio Data (JSON/CSV/Excel)</option>
-                                        <option value="da1">🇨🇭 Swiss DA-1 Tax Form</option>
-                                        <option value="wealth">🇨🇭 Swiss Wealth Statement (IBKR)</option>
-                                        <option value="transactions">Transaction History</option>
+                                        <option value="da1">Swiss DA-1 Tax Form (Draft)</option>
+                                        <option value="wealth">Swiss Wealth Statement (IBKR)</option>
                                         <option value="performance">Performance Report</option>
                                         <option value="goals">Financial Goals Progress</option>
                                     </select>
+                                </div>
+
+                                <div class="form-group" style="padding: 10px; border: 1px dashed var(--md-sys-color-outline-variant); border-radius: 8px; margin-bottom: 12px;">
+                                    <label for="flex-tax-xml-file"><strong>Import IBKR Flex Tax XML (Optional for DA-1 / ZH Tax):</strong></label>
+                                    <div style="display: flex; gap: 8px; align-items: center; margin-top: 6px;">
+                                        <input type="file" id="flex-tax-xml-file" accept=".xml" class="form-control" style="flex: 1;">
+                                        <button type="button" class="btn btn-secondary" onclick="uploadFlexTaxXml()">Upload XML</button>
+                                    </div>
+                                    <div id="flex-tax-upload-status" style="font-size: 0.8rem; margin-top: 4px; color: #64748b;"></div>
                                 </div>
 
                                 <div id="portfolio-options">
@@ -2146,168 +2208,43 @@ function showExportModal() {
                     background: #4f46e5;
                     transform: scale(1.08);
                 }
-        /* ===== SIDEBAR NAVIGATION STYLES ===== */
+        /* ===== SIDEBAR NAVIGATION STYLES (legacy safe CSS) ===== */
         .sidebar {
-                    position: fixed;
-                    left: 0;
-                    top: 0;
-                    width: 260px;
-                    height: 100vh;
-                    background: linear - gradient(180deg, #1e3a5f 0 %, #152a45 100 %);
-                    z - index: 1000;
-                    transition: transform 0.3s ease;
-                    overflow - y: auto;
-                    box - shadow: 2px 0 10px rgba(0, 0, 0, 0.3);
-                }
-        
-        .sidebar.collapsed {
-                    transform: translateX(-260px);
-                }
-        
-        .sidebar - header {
-                    padding: 1.5rem 1rem;
-                    background: rgba(0, 0, 0, 0.2);
-                    border - bottom: 1px solid rgba(255, 255, 255, 0.1);
-                }
-        
-        .sidebar - logo {
-                    display: flex;
-                    align - items: center;
-                    gap: 0.75rem;
-                    color: white;
-                    font - size: 1.25rem;
-                    font - weight: 600;
-                }
-        
-        .sidebar - logo i {
-                    font - size: 1.5rem;
-                    color: #4CAF50;
-                }
-        
-        .nav - menu {
-                    padding: 1rem 0;
-                }
-        
-        .nav - item {
-                    padding: 0.75rem 1.5rem;
-                    margin: 0.25rem 0.5rem;
-                    color: rgba(255, 255, 255, 0.8);
-                    cursor: pointer;
-                    border - radius: 8px;
-                    transition: all 0.2s;
-                    display: flex;
-                    align - items: center;
-                    gap: 0.75rem;
-                    font - size: 0.95rem;
-                }
-        
-        .nav - item:hover {
-                    background: rgba(255, 255, 255, 0.1);
-                    color: white;
-                    transform: translateX(5px);
-                }
-        
-        .nav - item.active {
-                    background: linear - gradient(90deg, #4CAF50 0 %, #45a049 100 %);
-                    color: white;
-                    font - weight: 500;
-                    box - shadow: 0 2px 8px rgba(76, 175, 80, 0.3);
-                }
-        
-        .nav - item i {
-                    width: 20px;
-                    text - align: center;
-                    font - size: 1.1rem;
-                }
-        
-        .nav - section - title {
-                    padding: 1rem 1.5rem 0.5rem 1.5rem;
-                    color: rgba(255, 255, 255, 0.5);
-                    font - size: 0.75rem;
-                    font - weight: 600;
-                    text - transform: uppercase;
-                    letter - spacing: 1px;
-                }
-        
-        .sidebar - toggle {
-                    position: fixed;
-                    left: 270px;
-                    top: 20px;
-                    z - index: 999;
-                    background: #1e3a5f;
-                    color: white;
-                    border: none;
-                    padding: 0.75rem;
-                    border - radius: 8px;
-                    cursor: pointer;
-                    transition: all 0.3s;
-                    box - shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-                }
-        
-        .sidebar - toggle:hover {
-                    background: #2a4d7c;
-                    transform: scale(1.05);
-                }
-        
-        .sidebar.collapsed ~ .sidebar - toggle {
-                    left: 10px;
-                }
-
-        /* ===== MAIN CONTENT WITH SIDEBAR ===== */
-        .main - content {
-                    margin - left: 260px;
-                    min - height: 100vh;
-                    transition: margin - left 0.3s ease;
-                }
-        
-        .sidebar.collapsed ~ .main - content {
-                    margin - left: 0;
-                }
-        
-        .header {
-                    position: sticky;
-                    top: 0;
-                    z - index: 998;
-                }
-
-        /* ===== TAB CONTENT SECTIONS ===== */
-        .content - section {
-                    display: none;
-                    animation: fadeIn 0.4s ease;
-                }
-        
-        .content - section.active {
-                    display: block;
-                }
-
-                @keyframes fadeIn {
-            from {
-                        opacity: 0;
-                        transform: translateY(20px);
-                    }
-            to {
-                        opacity: 1;
-                        transform: translateY(0);
-                    }
-                }
-
-                /* ===== MOBILE RESPONSIVENESS ===== */
-                @media(max - width: 768px) {
-            .sidebar {
-                        transform: translateX(-260px);
-                    }
-            
-            .sidebar.mobile - open {
-                        transform: translateX(0);
-                    }
-            
-            .main - content {
-                        margin - left: 0;
-                    }
-            
-            .sidebar - toggle {
-                        left: 10px;
-                    }
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 260px;
+            height: 100vh;
+            background: linear-gradient(180deg, #1e3a5f 0%, #152a45 100%);
+            z-index: 1000;
+            transition: transform 0.3s ease;
+            overflow-y: auto;
+            box-shadow: 2px 0 10px rgba(0, 0, 0, 0.3);
+        }
+        .sidebar.collapsed { transform: translateX(-260px); }
+        .sidebar-header { padding: 1.5rem 1rem; background: rgba(0, 0, 0, 0.2); border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+        .sidebar-logo { display: flex; align-items: center; gap: 0.75rem; color: white; font-size: 1.25rem; font-weight: 600; }
+        .sidebar-logo i { font-size: 1.5rem; color: #4CAF50; }
+        .nav-menu { padding: 1rem 0; }
+        .nav-item { padding: 0.75rem 1.5rem; margin: 0.25rem 0.5rem; color: rgba(255, 255, 255, 0.8); cursor: pointer; border-radius: 8px; transition: all 0.2s; display: flex; align-items: center; gap: 0.75rem; font-size: 0.95rem; }
+        .nav-item:hover { background: rgba(255, 255, 255, 0.1); color: white; transform: translateX(5px); }
+        .nav-item.active { background: linear-gradient(90deg, #4CAF50 0%, #45a049 100%); color: white; font-weight: 500; box-shadow: 0 2px 8px rgba(76, 175, 80, 0.3); }
+        .nav-item i { width: 20px; text-align: center; font-size: 1.1rem; }
+        .nav-section-title { padding: 1rem 1.5rem 0.5rem 1.5rem; color: rgba(255, 255, 255, 0.5); font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+        .sidebar-toggle { position: fixed; left: 270px; top: 20px; z-index: 999; background: #1e3a5f; color: white; border: none; padding: 0.75rem; border-radius: 8px; cursor: pointer; transition: all 0.3s; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
+        .sidebar-toggle:hover { background: #2a4d7c; transform: scale(1.05); }
+        .sidebar.collapsed ~ .sidebar-toggle { left: 10px; }
+        .main-content { margin-left: 260px; min-height: 100vh; transition: margin-left 0.3s ease; }
+        .sidebar.collapsed ~ .main-content { margin-left: 0; }
+        .header { position: sticky; top: 0; z-index: 998; }
+        .content-section { display: none; animation: fadeIn 0.4s ease; }
+        .content-section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        @media (max-width: 768px) {
+            .sidebar { transform: translateX(-260px); }
+            .sidebar.mobile-open { transform: translateX(0); }
+            .main-content { margin-left: 0; }
+            .sidebar-toggle { left: 10px; }
                 }
 
     </style >
@@ -2526,19 +2463,22 @@ async function loadRecentExports() {
             const color = fmtColor[f.format] || '#6366f1';
             const shortName = f.filename.length > 38 ? f.filename.substring(0, 35) + '…' : f.filename;
             return `
-                <div class="export-history-item" onclick="downloadExportFile('${f.filename}')" title="${f.filename}">
+                <div class="export-history-item" data-download-file="${escapeHtml(f.filename)}" title="${escapeHtml(f.filename)}">
                     <div class="export-history-icon" style="color:${color}">
                         <i class="fas ${icon}"></i>
                     </div>
                     <div class="export-history-info">
-                        <div class="export-history-name">${shortName}</div>
-                        <div class="export-history-meta">${dateStr} ${timeStr} · ${f.size_human}</div>
+                        <div class="export-history-name">${escapeHtml(shortName)}</div>
+                        <div class="export-history-meta">${escapeHtml(dateStr)} ${escapeHtml(timeStr)} · ${escapeHtml(f.size_human)}</div>
                     </div>
                     <button class="export-history-dl" title="Download">
                         <i class="fas fa-download"></i>
                     </button>
                 </div>`;
         }).join('');
+        listEl.querySelectorAll('.export-history-item[data-download-file]').forEach(el => {
+            el.addEventListener('click', () => downloadExportFile(el.getAttribute('data-download-file')));
+        });
 
     } catch (e) {
         if (listEl) listEl.innerHTML = `<div style="text-align:center;padding:0.75rem;color:#ef4444;font-size:0.8rem;"><i class="fas fa-exclamation-triangle"></i> Could not load recent exports</div>`;
@@ -2631,7 +2571,8 @@ async function performExport() {
 }
 
 function showDownloadNotification(filename, size) {
-    const notification = `
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = `
                     <div class="download-notification" style="
                 position: fixed;
                 top: 20px;
@@ -2648,11 +2589,11 @@ function showDownloadNotification(filename, size) {
                         <i class="fas fa-check-circle" style="font-size: 18px;"></i>
                         <div>
                             <div style="font-weight: bold;">Export Ready</div>
-                            <div style="font-size: 12px; opacity: 0.9;">${filename} (${size})</div>
+                            <div style="font-size: 12px; opacity: 0.9;">${escapeHtml(filename)} (${escapeHtml(size)})</div>
                         </div>
                     </div>
                     <div style="margin-top: 10px; text-align: right;">
-                        <button onclick="downloadExportFile('${filename}')" style="
+                        <button data-dl-btn="1" style="
                             background: rgba(255,255,255,0.2);
                             border: 1px solid rgba(255,255,255,0.3);
                             color: white;
@@ -2672,15 +2613,15 @@ function showDownloadNotification(filename, size) {
                             font-size: 16px;
                         ">×</button>
                     </div>
-                </div >
-                    `;
-
-    document.body.insertAdjacentHTML('beforeend', notification);
+                </div>`;
+    const dlBtn = wrapper.querySelector('[data-dl-btn]');
+    if (dlBtn) dlBtn.addEventListener('click', () => downloadExportFile(filename));
+    const notifEl = wrapper.firstElementChild;
+    document.body.appendChild(notifEl);
 
     // Auto-hide after 10 seconds
     setTimeout(() => {
-        const notif = document.querySelector('.download-notification');
-        if (notif) notif.remove();
+        if (notifEl && notifEl.parentNode) notifEl.remove();
     }, 10000);
 }
 
@@ -2725,33 +2666,32 @@ function updateNews(newsItems) {
     }
 
     container.innerHTML = newsItems.map(item => {
-        // Smart Link Logic
-        let linkUrl = item.link;
+        let linkUrl = safeUrl(item.link);
         let isSearch = false;
 
-        if (!linkUrl || linkUrl === '#' || linkUrl.trim() === '') {
-            linkUrl = `https://www.google.com/search?q=${encodeURIComponent(item.title)}`;
+        if (linkUrl === '#') {
+            linkUrl = `https://www.google.com/search?q=${encodeURIComponent(item.title || '')}`;
             isSearch = true;
         }
 
         return `
-        <div style="padding: 12px; border-bottom: 1px solid var(--md-sys-color-outline-variant); last-child: border-bottom: none;">
+        <div style="padding: 12px; border-bottom: 1px solid var(--md-sys-color-outline-variant);">
             <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                 <span style="font-size: 11px; color: var(--md-sys-color-primary); font-weight: 500;">
-                    ${item.source || 'Market News'}
+                    ${escapeHtml(item.source || 'Market News')}
                 </span>
                 <span style="font-size: 11px; color: var(--md-sys-color-outline);">
-                    ${item.published || ''}
+                    ${escapeHtml(item.published || '')}
                 </span>
             </div>
-            <a href="${linkUrl}" target="_blank" style="text-decoration: none; color: inherit; display: block;">
+            <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration: none; color: inherit; display: block;">
                 <div style="font-weight: 500; margin-bottom: 4px; font-size: 14px; color: var(--md-sys-color-on-surface); display: flex; align-items: start; gap: 6px;">
-                    <span>${item.title}</span>
+                    <span>${escapeHtml(item.title || '')}</span>
                     <i class="fas ${isSearch ? 'fa-search' : 'fa-external-link-alt'}" style="font-size: 10px; opacity: 0.5; margin-top: 4px;"></i>
                 </div>
             </a>
             <div style="font-size: 12px; color: var(--md-sys-color-on-surface-variant); line-height: 1.4;">
-                ${item.summary}
+                ${escapeHtml(item.summary || '')}
             </div>
         </div>
         `;
@@ -3450,20 +3390,6 @@ function showLoading(elementId) {
     }
 }
 
-// Add debug click handlers for all buttons
-document.addEventListener('DOMContentLoaded', function () {
-    console.log('🔧 DOM loaded, setting up debug handlers');
-
-    // Add debug click handler to all buttons
-    const buttons = document.querySelectorAll('button');
-    console.log('🔧 Found', buttons.length, 'buttons');
-
-    buttons.forEach((button, index) => {
-        button.addEventListener('click', function (e) {
-            console.log('🔧 Button clicked:', index, 'ID:', button.id, 'Class:', button.className, 'Text:', button.textContent?.substring(0, 30));
-        });
-    });
-});
 // ===== MANUAL ASSETS FUNCTIONS =====
 const FX_RATES_MANUAL = {
     'CHF': 1.0, 'USD': 0.88, 'EUR': 0.95, 'GBP': 1.12, 'INR': 0.0105
@@ -3494,30 +3420,76 @@ function renderManualAssets(assets) {
     tbody.innerHTML = '';
 
     if (!assets || assets.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: #718096; padding: 2rem;">No manual assets added yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: #718096; padding: 2rem;">No manual assets added yet.</td></tr>';
         return;
     }
 
+    const purposeLabels = {
+        emergency_fund: 'Emergency Fund',
+        pillar_3a: 'Pillar 3a',
+        investable_wealth: 'Investable',
+        education_fund: 'Education 2041',
+        house_reserve: 'House Reserve',
+        india_earmarked: 'India Earmarked',
+        ulip_locked: 'Locked ULIP',
+        illiquid_real_estate: 'Real Estate',
+        other: 'Other'
+    };
+
     assets.forEach(asset => {
         const valueCHF = asset.balance * (FX_RATES_MANUAL[asset.currency] || 1);
+        const purposeLabel = purposeLabels[asset.purpose] || asset.purpose || 'Other';
 
         const tr = document.createElement('tr');
         tr.style.borderBottom = '1px solid #e2e8f0';
         tr.innerHTML = `
-                    <td style="padding: 1rem; font-weight: 500;">${asset.name}</td>
-                    <td style="padding: 1rem;">${asset.institution}</td>
-                    <td style="padding: 1rem;">${asset.region || 'Global'}</td>
-                    <td style="padding: 1rem;">${asset.category}</td>
-                    <td style="padding: 1rem;">${formatMoney(asset.balance, asset.currency)}</td>
-                    <td style="padding: 1rem; font-weight: 600;">${formatMoney(valueCHF, 'CHF')}</td>
-                    <td style="padding: 1rem;">
-                        <button onclick="deleteAsset('${asset.id}')" class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.9rem;">
+                    <td style="padding: 1rem; font-weight: 500;">${escapeHtml(asset.name)}</td>
+                    <td style="padding: 1rem;">${escapeHtml(asset.institution)}</td>
+                    <td style="padding: 1rem;">${escapeHtml(asset.region || 'Global')}</td>
+                    <td style="padding: 1rem;"><span class="md-chip" style="font-size: 0.75rem;">${escapeHtml(purposeLabel)}</span></td>
+                    <td style="padding: 1rem;">${escapeHtml(asset.category)}</td>
+                    <td style="padding: 1rem;">${escapeHtml(formatMoney(asset.balance, asset.currency))}</td>
+                    <td style="padding: 1rem; font-weight: 600;">${escapeHtml(formatMoney(valueCHF, 'CHF'))}</td>
+                    <td style="padding: 1rem; display: flex; gap: 6px;">
+                        <button data-edit-asset="${escapeHtml(asset.id)}" class="md-icon-btn" title="Edit Balance" style="padding: 0.35rem 0.6rem;">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button data-delete-asset="${escapeHtml(asset.id)}" class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.9rem;">
                             <i class="fas fa-trash"></i>
                         </button>
                     </td>
                 `;
+        const editBtn = tr.querySelector('button[data-edit-asset]');
+        if (editBtn) editBtn.addEventListener('click', () => editAssetBalance(asset.id, asset.balance, asset.name, asset.currency));
+        const delBtn = tr.querySelector('button[data-delete-asset]');
+        if (delBtn) delBtn.addEventListener('click', () => deleteAsset(asset.id));
         tbody.appendChild(tr);
     });
+}
+
+async function editAssetBalance(id, currentBalance, name, currency) {
+    const input = prompt(`Update balance for ${name} (${currency}):`, String(currentBalance));
+    if (input === null) return;
+    const newBal = parseFloat(input);
+    if (isNaN(newBal) || newBal < 0) {
+        alert('Please enter a valid non-negative number.');
+        return;
+    }
+    try {
+        const resp = await fetch(`/api/assets/manual/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ balance: newBal })
+        });
+        const data = await resp.json();
+        if (data.success) {
+            loadManualAssets();
+        } else {
+            alert('Failed to update asset: ' + (data.error || 'Unknown error'));
+        }
+    } catch (err) {
+        alert('Error updating asset: ' + err.message);
+    }
 }
 
 async function deleteAsset(id) {
@@ -3605,17 +3577,19 @@ function renderRemittances(transactions) {
         };
 
         tr.innerHTML = `
-                    <td style="padding: 1rem;">${new Date(t.date).toLocaleDateString()}</td>
-                    <td style="padding: 1rem;">${catLabels[t.category] || t.category}</td>
-                    <td style="padding: 1rem; font-weight: 500;">CH ${parseFloat(t.amount_chf).toLocaleString('en-CH', { minimumFractionDigits: 2 })}</td>
-                    <td style="padding: 1rem;">₹ ${parseFloat(t.amount_inr).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
-                    <td style="padding: 1rem; color: #718096;">${t.rate.toFixed(2)}</td>
+                    <td style="padding: 1rem;">${escapeHtml(new Date(t.date).toLocaleDateString())}</td>
+                    <td style="padding: 1rem;">${catLabels[t.category] || escapeHtml(t.category)}</td>
+                    <td style="padding: 1rem; font-weight: 500;">CHF ${parseFloat(t.amount_chf || 0).toLocaleString('en-CH', { minimumFractionDigits: 2 })}</td>
+                    <td style="padding: 1rem; color: #718096;">${Number(t.rate || 0).toFixed(2)}</td>
+                    <td style="padding: 1rem;">₹ ${parseFloat(t.amount_inr || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
                     <td style="padding: 1rem;">
-                        <button onclick="deleteRemittance('${t.id}')" class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.9rem;">
+                        <button data-delete-remit="${escapeHtml(t.id)}" class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.9rem;">
                             <i class="fas fa-trash"></i>
                         </button>
                     </td>
                 `;
+        const delBtn = tr.querySelector('button[data-delete-remit]');
+        if (delBtn) delBtn.addEventListener('click', () => deleteRemittance(t.id));
         tbody.appendChild(tr);
     });
 }
@@ -3657,14 +3631,15 @@ const rateInput = document.getElementById('remit-rate');
 const projectedInput = document.getElementById('remit-projected-inr');
 
 function updateProjectedINR() {
+    if (!amountInput || !rateInput || !projectedInput) return;
     const amount = parseFloat(amountInput.value) || 0;
     const rate = parseFloat(rateInput.value) || 0;
     const inr = amount * rate;
     projectedInput.value = '₹ ' + inr.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
-amountInput.addEventListener('input', updateProjectedINR);
-rateInput.addEventListener('input', updateProjectedINR);
+if (amountInput) amountInput.addEventListener('input', updateProjectedINR);
+if (rateInput) rateInput.addEventListener('input', updateProjectedINR);
 
 // Form submission
 document.getElementById('add-remittance-form').addEventListener('submit', async (e) => {
@@ -3698,16 +3673,17 @@ document.getElementById('add-remittance-form').addEventListener('submit', async 
 // Initialize Remittance Data
 loadRemittanceData();
 
-// Close Sidebar when clicking outside on mobile
+// Close navigation drawer when clicking outside on mobile
 document.addEventListener('click', function (event) {
-    const sidebar = document.getElementById('sidebar');
-    const toggle = document.getElementById('sidebar-toggle');
+    const drawer = document.getElementById('nav-drawer');
+    const mobileBtn = document.getElementById('mobile-menu-btn');
+    if (!drawer) return;
 
-    if (window.innerWidth <= 768 &&
-        sidebar.classList.contains('mobile-open') &&
-        !sidebar.contains(event.target) &&
-        !toggle.contains(event.target)) {
-        toggleSidebar();
+    if (window.innerWidth <= 840 &&
+        drawer.classList.contains('open') &&
+        !drawer.contains(event.target) &&
+        (!mobileBtn || !mobileBtn.contains(event.target))) {
+        drawer.classList.remove('open');
     }
 });
 
@@ -4001,51 +3977,55 @@ window.updatePortfolioData = function (data) {
             }
             el.textContent = formattedValue;
 
-            // Color logic for PnL
+            // Color logic for PnL using CSS variables/classes actually defined in style.css
             if (id.includes('pnl') || id.includes('return') || id.includes('change')) {
                 const valNum = parseFloat(value);
                 if (!isNaN(valNum)) {
-                    el.classList.remove('text-success', 'text-danger', 'positive', 'negative');
-                    const colorClass = valNum >= 0 ? 'text-success' : 'text-danger';
+                    el.classList.remove('text-profit', 'text-loss', 'text-success', 'text-danger', 'positive', 'negative');
+                    const colorClass = valNum >= 0 ? 'text-profit' : 'text-loss';
                     el.classList.add(colorClass);
                 }
             }
         }
     };
 
-    // 1. Update Overview Cards
-    safeUpdate('total-net-worth', account.total_value, true);
-    safeUpdate('overview-total-value', account.total_value, true);
+    // 1. Update Overview Cards (Total Portfolio / Net Worth = IBKR + Manual Assets)
+    const ibkrValue = account.ibkr_total_value !== undefined ? Number(account.ibkr_total_value) : Number(account.total_value || 0);
+    const manualValue = data.manual_assets ? Number(data.manual_assets.total_value_chf || 0) : 0;
+    const netWorth = ibkrValue + manualValue;
 
-    // New Breakdown Cards
-    const ibkrValue = account.ibkr_total_value !== undefined ? account.ibkr_total_value : account.total_value;
+    safeUpdate('total-net-worth', netWorth, true);
+    safeUpdate('overview-total-value', netWorth, true);
     safeUpdate('overview-ibkr-value', ibkrValue, true);
-
-    const manualValue = data.manual_assets ? data.manual_assets.total_value_chf : 0;
     safeUpdate('overview-manual-value', manualValue, true);
 
-    safeUpdate('unrealized-pnl', account.unrealized_pnl, true);
-    safeUpdate('total-cash', account.total_cash, true);
+    safeUpdate('unrealized-pnl', Number(account.unrealized_pnl || 0), true);
+    safeUpdate('total-cash', Number(account.total_cash || 0), true);
 
-    // Daily PnL isn't always in account summary, check availability
     if (account.daily_pnl !== undefined) {
-        safeUpdate('daily-pnl', account.daily_pnl, true);
+        safeUpdate('daily-pnl', Number(account.daily_pnl), true);
     }
 
-    // 2. Update Performance Summary Section (if matches new IDs)
-    // Calculate derived metrics if missing
-    const costBasis = positions.reduce((sum, p) => sum + (p['Average Cost'] * p['Position']), 0);
-    const marketValue = account.total_value; // Use total value from account
-    const totalPnl = marketValue - costBasis;
+    // 2. Update Performance Summary Section (never count cash as P&L)
+    const costBasis = positions.reduce((sum, p) => sum + ((Number(p['Average Cost']) || 0) * (Number(p['Position']) || 0)), 0);
+    const positionsMarketValue = positions.reduce((sum, p) => sum + (Number(p['Market Value']) || 0), 0);
+    const totalPnl = account.unrealized_pnl !== undefined
+        ? Number(account.unrealized_pnl)
+        : (positionsMarketValue - costBasis);
     const totalReturnPct = costBasis > 0 ? (totalPnl / costBasis) * 100 : 0;
 
     safeUpdate('summary-cost-basis', costBasis, true);
-    safeUpdate('overview-invested-value', costBasis, true); // New Item
-    safeUpdate('summary-market-value', marketValue, true);
+    safeUpdate('overview-invested-value', costBasis, true);
+    safeUpdate('summary-market-value', positionsMarketValue || ibkrValue, true);
     safeUpdate('summary-pnl', totalPnl, true);
     safeUpdate('summary-return-pct', totalReturnPct, false, true);
 
-    // 3. Update Positions Grid
+    // 3. Update Performance Chart on live updates
+    if (typeof updatePerformanceChart === 'function' && netWorth > 0) {
+        updatePerformanceChart(netWorth);
+    }
+
+    // 4. Update Positions Grid
     const positionsGrid = document.getElementById('positions-grid');
     if (positionsGrid) {
         if (positions.length === 0) {
@@ -4055,30 +4035,30 @@ window.updatePortfolioData = function (data) {
                     <div>No positions found</div>
                 </div>`;
         } else {
+            const allocDenom = positionsMarketValue > 0 ? positionsMarketValue : ibkrValue;
             positionsGrid.innerHTML = positions.map(p => {
-                const pnl = p['Unrealized PnL'];
-                const pnlClass = pnl >= 0 ? 'text-success' : 'text-danger';
+                const pnl = Number(p['Unrealized PnL'] || 0);
+                const pnlClass = pnl >= 0 ? 'text-profit' : 'text-loss';
                 const pnlIcon = pnl >= 0 ? 'fa-arrow-up' : 'fa-arrow-down';
-                const marketVal = p['Market Value'];
-                const allocPct = (marketVal / marketValue) * 100;
+                const marketVal = Number(p['Market Value'] || 0);
+                const allocPct = allocDenom > 0 ? (marketVal / allocDenom) * 100 : 0;
+                const sym = String(p.Symbol || '');
+                const name = String(p.CorporateName || p.Description || '');
+                const ccy = String(p.Currency || 'CHF');
 
                 return `
-                <div class="md-card elevated position-card ${pnl >= 0 ? 'positive' : 'negative'}">
+                <div class="md-card elevated position-card ${pnl >= 0 ? 'positive' : 'negative'}" data-symbol="${escapeHtml(sym)}" style="cursor: pointer;" title="Click to open Position Chat for ${escapeHtml(sym)}">
                     <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 12px;">
                         <div>
-                            <div style="font-weight: 700; font-size: 1.1rem; color: var(--md-sys-color-on-surface);">${p.Symbol}</div>
-                            ${(() => {
-                                const sym = p.Symbol || '';
-                                const name = p.CorporateName || p.Description || '';
-                                return (name && name.toUpperCase() !== sym.toUpperCase()) ? 
-                                    `<div style="font-size: 0.82rem; color: var(--md-sys-color-on-surface-variant); opacity: 0.85; margin-top: -1px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${name}">${name}</div>` : '';
-                            })()}
-                            <div style="font-size: 0.85rem; color: var(--md-sys-color-outline);">${p.Position} shares</div>
+                            <div style="font-weight: 700; font-size: 1.1rem; color: var(--md-sys-color-on-surface);">${escapeHtml(sym)}</div>
+                            ${(name && name.toUpperCase() !== sym.toUpperCase()) ?
+                                `<div style="font-size: 0.82rem; color: var(--md-sys-color-on-surface-variant); opacity: 0.85; margin-top: -1px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(name)}">${escapeHtml(name)}</div>` : ''}
+                            <div style="font-size: 0.85rem; color: var(--md-sys-color-outline);">${escapeHtml(p.Position)} shares</div>
                         </div>
                         <div class="text-right">
-                             <div style="font-weight: 700; font-size: 1.1rem;">CHF ${marketVal.toLocaleString('de-CH', { minimumFractionDigits: 2 })}</div>
+                             <div style="font-weight: 700; font-size: 1.1rem;">${escapeHtml(ccy)} ${marketVal.toLocaleString('de-CH', { minimumFractionDigits: 2 })}</div>
                              <div class="${pnlClass}" style="font-size: 0.85rem; font-weight: 500;">
-                                <i class="fas ${pnlIcon}" style="font-size: 0.7rem; color: ${pnl >= 0 ? '#198754' : '#dc3545'}; margin-right: 4px;"></i>CHF ${Math.abs(pnl).toLocaleString('de-CH', { minimumFractionDigits: 2 })}
+                                <i class="fas ${pnlIcon}" style="font-size: 0.7rem; margin-right: 4px;"></i>${escapeHtml(ccy)} ${Math.abs(pnl).toLocaleString('de-CH', { minimumFractionDigits: 2 })}
                             </div>
                         </div>
                     </div>
@@ -4086,15 +4066,15 @@ window.updatePortfolioData = function (data) {
                     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; font-size: 0.85rem; padding-top: 12px; border-top: 1px solid var(--md-sys-color-outline-variant);">
                          <div>
                             <div style="color: var(--md-sys-color-outline); font-size: 0.75rem;">Avg. Price</div>
-                            <div style="font-weight: 500;">CHF ${p['Average Cost'].toFixed(2)}</div>
+                            <div style="font-weight: 500;">${escapeHtml(ccy)} ${Number(p['Average Cost'] || 0).toFixed(2)}</div>
                          </div>
                          <div class="text-center">
                             <div style="color: var(--md-sys-color-outline); font-size: 0.75rem;">Invested</div>
-                            <div style="font-weight: 500;">CHF ${(p['Average Cost'] * p.Position).toLocaleString('de-CH', { minimumFractionDigits: 0 })}</div>
+                            <div style="font-weight: 500;">${escapeHtml(ccy)} ${(Number(p['Average Cost'] || 0) * Number(p.Position || 0)).toLocaleString('de-CH', { minimumFractionDigits: 0 })}</div>
                          </div>
                          <div class="text-right">
                             <div style="color: var(--md-sys-color-outline); font-size: 0.75rem;">Current Price</div>
-                            <div>CHF ${p['Market Price'].toFixed(2)}</div>
+                            <div>${escapeHtml(ccy)} ${Number(p['Market Price'] || 0).toFixed(2)}</div>
                          </div>
                     </div>
 
@@ -4110,6 +4090,19 @@ window.updatePortfolioData = function (data) {
                 </div>
                 `;
             }).join('');
+
+            // Wire click handler on each card to open Position Chat
+            positionsGrid.querySelectorAll('.position-card[data-symbol]').forEach(card => {
+                card.addEventListener('click', () => {
+                    const sym = card.getAttribute('data-symbol');
+                    if (typeof showSection === 'function') showSection('position-chat');
+                    const sel = document.getElementById('pos-chat-position-selector');
+                    if (sel) {
+                        sel.value = sym;
+                        if (typeof onPositionSelected === 'function') onPositionSelected(sym);
+                    }
+                });
+            });
         }
     }
 
@@ -4222,8 +4215,8 @@ function renderAiResults(data) {
                     <i class="fas fa-exclamation-triangle"></i>
                     <div>
                         <div style="font-weight: 700; font-size: 0.9rem;">AI Model Issue</div>
-                        <div style="font-size: 0.85rem;">${failureReason}.</div>
-                        ${modelUsed ? `<div style="font-size: 0.8rem; margin-top: 4px; opacity: 0.9;">Model: ${modelUsed}</div>` : ''}
+                        <div style="font-size: 0.85rem;">${escapeHtml(failureReason)}.</div>
+                        ${modelUsed ? `<div style="font-size: 0.8rem; margin-top: 4px; opacity: 0.9;">Model: ${escapeHtml(modelUsed)}</div>` : ''}
                     </div>
                 </div>
             `;
@@ -4235,18 +4228,18 @@ function renderAiResults(data) {
                 <div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
                     <div style="flex: 1; min-width: 120px;">
                         <div style="font-size: 0.8rem; color: var(--md-sys-color-on-surface-variant); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">Market Sentiment</div>
-                        <div style="font-weight: 700; color: var(--md-sys-color-on-surface-variant); font-size: 1.1rem;">${swiss.market_sentiment || 'Neutral'}</div>
-                        ${!failureReason && modelUsed ? `<div style="font-size: 0.7rem; color: var(--md-sys-color-outline); margin-top: 4px;">${modelUsed}</div>` : ''}
+                        <div style="font-weight: 700; color: var(--md-sys-color-on-surface-variant); font-size: 1.1rem;">${escapeHtml(swiss.market_sentiment || 'Neutral')}</div>
+                        ${!failureReason && modelUsed ? `<div style="font-size: 0.7rem; color: var(--md-sys-color-outline); margin-top: 4px;">${escapeHtml(modelUsed)}</div>` : ''}
                     </div>
                     <div style="width: 1px; height: 40px; background-color: var(--md-sys-color-outline-variant);" class="desktop-only"></div>
                     <div style="flex: 1; min-width: 120px;">
                             <div style="font-size: 0.8rem; color: var(--md-sys-color-on-surface-variant); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">Health Score</div>
-                        <div style="font-weight: 700; color: ${health.overall_score > 70 ? '#198754' : '#fd7e14'}; font-size: 1.1rem;">${health.overall_score || 0}/100</div>
+                        <div style="font-weight: 700; color: ${Number(health.overall_score || 0) > 70 ? '#198754' : '#fd7e14'}; font-size: 1.1rem;">${escapeHtml(health.overall_score || 0)}/100</div>
                     </div>
                         <div style="width: 1px; height: 40px; background-color: var(--md-sys-color-outline-variant);" class="desktop-only"></div>
                     <div style="flex: 2; min-width: 200px;">
                         <div style="font-size: 0.9rem; color: var(--md-sys-color-on-surface-variant);">
-                            ${swiss.summary || 'Analysis complete.'}
+                            ${escapeHtml(swiss.summary || 'Analysis complete.')}
                         </div>
                     </div>
                 </div>
@@ -4365,21 +4358,21 @@ function setupPortfolioEvaluation() {
             if (data.error) {
                 messagesContainer.innerHTML += `
                     <div style="background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); padding: 12px; border-radius: 8px; font-size: 0.9rem;">
-                        <i class="fas fa-exclamation-triangle"></i> AI Error: ${data.error}
+                        <i class="fas fa-exclamation-triangle"></i> AI Error: ${escapeHtml(data.error)}
                     </div>
                 `;
                 return;
             }
             
             if (data.response) {
-                // Add Assistant Message
+                // Add Assistant Message (sanitized markdown)
                 const msgHtml = `
                     <div style="display: flex; gap: 12px; align-items: flex-start;">
                         <div style="background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
                             <i class="fas fa-robot" style="font-size: 0.8rem;"></i>
                         </div>
                         <div class="eval-markdown-body" style="background: var(--md-sys-color-surface); padding: 12px 16px; border-radius: 4px 12px 12px 12px; flex: 1; border: 1px solid var(--md-sys-color-outline-variant); font-size: 0.95rem; line-height: 1.5; color: var(--md-sys-color-on-surface);">
-                            ${typeof marked !== 'undefined' ? marked.parse(data.response) : data.response}
+                            ${safeMarkdown(data.response)}
                         </div>
                     </div>
                 `;
@@ -4419,7 +4412,7 @@ window.sendEvaluationChat = function() {
                 <i class="fas fa-user" style="font-size: 0.8rem;"></i>
             </div>
             <div style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); padding: 10px 16px; border-radius: 12px 4px 12px 12px; max-width: 80%; font-size: 0.95rem; word-break: break-word;">
-                ${message}
+                ${escapeHtml(message)}
             </div>
         </div>
     `;
@@ -4484,11 +4477,13 @@ function renderPortfolioEvaluation(data) {
 
     if (data.error || !data.evaluation) {
         if (banner) banner.style.display = 'none';
+        const chatSectionErr = document.getElementById('eval-chat-section');
+        if (chatSectionErr) chatSectionErr.style.display = 'none';
         if (container) {
             container.innerHTML = `
                 <div style="background-color: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); padding: 16px; border-radius: 8px;">
                     <div style="font-weight: 700; margin-bottom: 8px;"><i class="fas fa-exclamation-triangle"></i> Generation Failed</div>
-                    <div>${data.error || 'Unknown error occurred while generating the report.'}</div>
+                    <div>${escapeHtml(data.error || 'Unknown error occurred while generating the report.')}</div>
                 </div>
             `;
         }
@@ -4503,19 +4498,18 @@ function renderPortfolioEvaluation(data) {
         
         const scoreEl = document.getElementById('eval-overall-score');
         if (scoreEl) {
-            const score = evalData.overall_health_score || 0;
-            // Color code the score
+            const score = Number(evalData.overall_health_score || 0);
             let color = 'var(--md-sys-color-on-surface)';
             if (score >= 80) color = '#198754';
             else if (score >= 60) color = '#fd7e14';
             else color = '#dc3545';
             
-            scoreEl.innerHTML = `<span style="color: ${color};">${score}</span><span style="font-size: 24px; color: var(--md-sys-color-outline); font-weight: 400;">/100</span>`;
+            scoreEl.innerHTML = `<span style="color: ${color};">${escapeHtml(score)}</span><span style="font-size: 24px; color: var(--md-sys-color-outline); font-weight: 400;">/100</span>`;
         }
 
         const summaryEl = document.getElementById('eval-executive-summary');
         if (summaryEl) {
-            summaryEl.textContent = `"${evalData.executive_summary}"`;
+            summaryEl.textContent = `"${evalData.executive_summary || ''}"`;
         }
     }
 
@@ -4526,9 +4520,9 @@ function renderPortfolioEvaluation(data) {
         // Metadata Bar
         contentHtml += `
             <div style="display: flex; gap: 16px; font-size: 0.85rem; color: var(--md-sys-color-outline); margin-bottom: 24px; border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 12px; align-items: center; flex-wrap: wrap;">
-                <span><i class="fas fa-calendar-alt"></i> Evaluated: ${evalData.evaluation_date}</span>
-                <span><i class="fas fa-tachometer-alt"></i> Stated Risk: ${evalData.risk_profile}</span>
-                <span><i class="fas fa-microchip"></i> Model: ${data.ai_model_used || 'Unknown'}</span>
+                <span><i class="fas fa-calendar-alt"></i> Evaluated: ${escapeHtml(evalData.evaluation_date)}</span>
+                <span><i class="fas fa-tachometer-alt"></i> Stated Risk: ${escapeHtml(evalData.risk_profile)}</span>
+                <span><i class="fas fa-microchip"></i> Model: ${escapeHtml(data.ai_model_used || 'Unknown')}</span>
                 <span style="margin-left: auto;">
                     <button id="export-eval-pdf-btn" onclick="window.exportEvaluationPDF()" class="md-btn md-btn-tonal" style="font-size: 0.8rem; padding: 6px 14px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; border: none; background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container);">
                         <i class="fas fa-file-pdf"></i> Export to PDF
@@ -4548,7 +4542,7 @@ function renderPortfolioEvaluation(data) {
                     <div style="background-color: rgba(25, 135, 84, 0.1); border-left: 4px solid #198754; padding: 16px; border-radius: 0 8px 8px 0;">
                         <h4 style="margin-top: 0; color: #198754; margin-bottom: 12px;"><i class="fas fa-shield-check"></i> Strengths</h4>
                         <ul style="margin:0; padding-left: 20px; font-size: 0.9rem;">
-                            ${evalData.strengths.map(s => `<li style="margin-bottom: 4px;">${s}</li>`).join('')}
+                            ${evalData.strengths.map(s => `<li style="margin-bottom: 4px;">${escapeHtml(s)}</li>`).join('')}
                         </ul>
                     </div>
                 `;
@@ -4559,7 +4553,7 @@ function renderPortfolioEvaluation(data) {
                     <div style="background-color: rgba(220, 53, 69, 0.1); border-left: 4px solid #dc3545; padding: 16px; border-radius: 0 8px 8px 0;">
                         <h4 style="margin-top: 0; color: #dc3545; margin-bottom: 12px;"><i class="fas fa-clipboard-list"></i> Areas for Improvement</h4>
                         <ul style="margin:0; padding-left: 20px; font-size: 0.9rem;">
-                            ${evalData.areas_for_improvement.map(s => `<li style="margin-bottom: 4px;">${s}</li>`).join('')}
+                            ${evalData.areas_for_improvement.map(s => `<li style="margin-bottom: 4px;">${escapeHtml(s)}</li>`).join('')}
                         </ul>
                     </div>
                 `;
@@ -4567,15 +4561,15 @@ function renderPortfolioEvaluation(data) {
             contentHtml += `</div>`;
         }
 
-        // Render the detailed markdown analysis
-        if (evalData.detailed_analysis && typeof marked !== 'undefined') {
+        // Render the detailed markdown analysis safely
+        if (evalData.detailed_analysis) {
             contentHtml += `
                 <div class="eval-markdown-body" style="color: var(--md-sys-color-on-surface);">
-                    ${marked.parse(evalData.detailed_analysis)}
+                    ${safeMarkdown(evalData.detailed_analysis)}
                 </div>
             `;
         } else {
-            contentHtml += `<div style="white-space: pre-wrap;">${evalData.detailed_analysis || 'No detailed analysis provided.'}</div>`;
+            contentHtml += `<div style="white-space: pre-wrap;">No detailed analysis provided.</div>`;
         }
         
         // Strategic Outlook conclusion
@@ -4583,7 +4577,7 @@ function renderPortfolioEvaluation(data) {
              contentHtml += `
                 <div style="margin-top: 40px; padding: 24px; background-color: var(--md-sys-color-surface-container); border-radius: 12px; border-top: 2px solid var(--md-sys-color-tertiary);">
                     <h4 style="margin-top: 0; color: var(--md-sys-color-tertiary);"><i class="fas fa-binoculars"></i> Strategic Outlook</h4>
-                    <div style="font-size: 0.95rem; line-height: 1.6;">${evalData.strategic_outlook}</div>
+                    <div style="font-size: 0.95rem; line-height: 1.6;">${escapeHtml(evalData.strategic_outlook)}</div>
                 </div>
              `;
         }
@@ -4591,10 +4585,10 @@ function renderPortfolioEvaluation(data) {
         container.innerHTML = contentHtml;
     }
     
-    // Unhide the chat section so the user can ask follow-up questions
+    // Only show follow-up chat when evaluation succeeded via AI
     const chatSection = document.getElementById('eval-chat-section');
     if (chatSection) {
-        chatSection.style.display = 'block';
+        chatSection.style.display = (!data.error && data.is_ai_generated) ? 'block' : 'none';
     }
 }
 
@@ -4657,18 +4651,27 @@ window.exportEvaluationPDF = async function () {
 
 // --- CONNECTION STATUS OVERRIDE ---
 window.updateConnectionStatus = function (status) {
-    const isConnected = status.connected;
+    const connected = Boolean(status && status.connected);
 
     // Target the new Top App Bar status chip
     const statusChip = document.getElementById('connection-status');
     const connectBtn = document.getElementById('connect-btn');
 
-    if (isConnected) {
-        // Connected State (Green)
+    if (connected) {
+        const isSim = Boolean(status && status.simulation);
+        const portLabel = status && status.port ? ` (Port ${escapeHtml(status.port)})` : '';
         if (statusChip) {
-            statusChip.style.backgroundColor = 'var(--md-sys-color-primary-container)';
-            statusChip.style.color = 'var(--md-sys-color-on-primary-container)';
-            statusChip.innerHTML = '<i class="fas fa-wifi"></i> <span style="font-weight: 500;">Connected</span>';
+            if (isSim) {
+                // Make fallback simulation mode unmistakable (warning yellow)
+                statusChip.style.backgroundColor = '#fff3cd';
+                statusChip.style.color = '#856404';
+                statusChip.innerHTML = `<i class="fas fa-triangle-exclamation"></i> <span style="font-weight: 600;">Simulation${portLabel}</span>`;
+            } else {
+                // Real IBKR connection (Green)
+                statusChip.style.backgroundColor = 'var(--md-sys-color-primary-container)';
+                statusChip.style.color = 'var(--md-sys-color-on-primary-container)';
+                statusChip.innerHTML = `<i class="fas fa-wifi"></i> <span style="font-weight: 500;">Connected${portLabel}</span>`;
+            }
         }
 
         if (connectBtn) {
@@ -4962,13 +4965,13 @@ function renderIBKRDetailsPanel(data, symbol, container) {
                 <div style="background: var(--md-sys-color-surface-container-low); border-radius: 12px; padding: 16px; margin-bottom: 20px; border: 1px solid var(--md-sys-color-outline-variant); box-shadow: 0 2px 4px rgba(0,0,0,0.05); position: relative;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                         <div style="overflow: hidden; flex: 1; padding-right: 8px;">
-                            <h3 style="margin: 0; font-size: 1.05rem; color: var(--md-sys-color-on-surface); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;" title="${c.longName || c.description || symbol}">${c.longName || c.description || symbol}</h3>
+                            <h3 style="margin: 0; font-size: 1.05rem; color: var(--md-sys-color-on-surface); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;" title="${escapeHtml(c.longName || c.description || symbol)}">${escapeHtml(c.longName || c.description || symbol)}</h3>
                             <div style="font-size: 0.75rem; color: var(--md-sys-color-primary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.8;">Company Overview</div>
                         </div>
                         <i class="fas fa-circle-info" style="color: var(--md-sys-color-primary); font-size: 1.1rem; opacity: 0.7;"></i>
                     </div>
                     <div style="font-size: 0.88rem; line-height: 1.55; color: var(--md-sys-color-on-surface-variant); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; transition: all 0.3s ease;" id="pos-chat-fundamentals-text">
-                        ${summary}
+                        ${escapeHtml(summary)}
                     </div>
                     <button id="pos-chat-fundamentals-more" onclick="const t = document.getElementById('pos-chat-fundamentals-text'); if(t.style.webkitLineClamp==='4' || !t.style.display){ t.style.webkitLineClamp='unset'; t.style.display='block'; this.innerText = 'Show Less'; } else { t.style.webkitLineClamp='4'; t.style.display='-webkit-box'; this.innerText = 'Show More'; }" style="background: none; border: none; color: var(--md-sys-color-primary); font-size: 0.78rem; font-weight: 600; padding: 4px 0; cursor: pointer; margin-top: 6px; display: block; border-bottom: 1px dashed transparent;">Show More</button>
                 </div>
@@ -4976,14 +4979,14 @@ function renderIBKRDetailsPanel(data, symbol, container) {
         }
 
         if (hasError) {
-            html += `<div style="color: var(--md-sys-color-outline); font-size: 0.8rem;"><i class="fas fa-info-circle"></i> IBKR live data unavailable (${data.error || 'check connection'}).</div>`;
+            html += `<div style="color: var(--md-sys-color-outline); font-size: 0.8rem;"><i class="fas fa-info-circle"></i> IBKR live data unavailable (${escapeHtml(data.error || 'check connection')}).</div>`;
         } else {
             // Contract info row
             const contractParts = [];
-            if (c.conId) contractParts.push(`<span title="Contract ID"><i class="fas fa-fingerprint" style="opacity:0.6;"></i> ${c.conId}</span>`);
-            if (c.primaryExch || c.exchange) contractParts.push(`<span><i class="fas fa-building-columns" style="opacity:0.6;"></i> ${c.primaryExch || c.exchange}</span>`);
-            if (c.isin) contractParts.push(`<span title="ISIN"><i class="fas fa-barcode" style="opacity:0.6;"></i> ${c.isin}</span>`);
-            if (c.industry) contractParts.push(`<span><i class="fas fa-industry" style="opacity:0.6;"></i> ${c.industry}${c.subcategory ? ' › ' + c.subcategory : ''}</span>`);
+            if (c.conId) contractParts.push(`<span title="Contract ID"><i class="fas fa-fingerprint" style="opacity:0.6;"></i> ${escapeHtml(c.conId)}</span>`);
+            if (c.primaryExch || c.exchange) contractParts.push(`<span><i class="fas fa-building-columns" style="opacity:0.6;"></i> ${escapeHtml(c.primaryExch || c.exchange)}</span>`);
+            if (c.isin) contractParts.push(`<span title="ISIN"><i class="fas fa-barcode" style="opacity:0.6;"></i> ${escapeHtml(c.isin)}</span>`);
+            if (c.industry) contractParts.push(`<span><i class="fas fa-industry" style="opacity:0.6;"></i> ${escapeHtml(c.industry)}${c.subcategory ? ' › ' + escapeHtml(c.subcategory) : ''}</span>`);
             if (contractParts.length > 0) {
                 html += `<div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.78rem; color: var(--md-sys-color-on-surface-variant); margin-bottom: 14px;">${contractParts.join('')}</div>`;
             }
@@ -5018,8 +5021,8 @@ function renderIBKRDetailsPanel(data, symbol, container) {
                 for (const n of news.slice(0, 5)) {
                     html += `
                         <div style="font-size: 0.82rem; padding: 6px 10px; background: var(--md-sys-color-surface-container-lowest); border-radius: 6px; border-left: 3px solid var(--md-sys-color-secondary-container);">
-                            <span style="color: var(--md-sys-color-outline); font-size: 0.72rem;">${n.published || ''} · ${n.source || ''}</span><br>
-                            ${n.title || ''}
+                            <span style="color: var(--md-sys-color-outline); font-size: 0.72rem;">${escapeHtml(n.published || '')} · ${escapeHtml(n.source || '')}</span><br>
+                            ${escapeHtml(n.title || '')}
                         </div>`;
                 }
                 html += `</div>`;
@@ -5088,7 +5091,7 @@ window.sendPositionChat = function() {
                 <i class="fas fa-user" style="font-size: 0.8rem;"></i>
             </div>
             <div style="background: var(--md-sys-color-secondary); color: var(--md-sys-color-on-secondary); padding: 10px 16px; border-radius: 12px 4px 12px 12px; max-width: 80%; font-size: 0.95rem; word-break: break-word;">
-                ${message}
+                ${escapeHtml(message)}
             </div>
         </div>
     `;
@@ -5100,7 +5103,7 @@ window.sendPositionChat = function() {
                 <i class="fas fa-robot" style="font-size: 0.6rem;"></i>
             </div>
             <div style="color: var(--md-sys-color-outline); font-size: 0.85rem; font-style: italic;">
-                Analysing <strong>${window.positionChatCurrentSymbol}</strong>... <i class="fas fa-spinner fa-spin" style="margin-left: 4px;"></i>
+                Analysing <strong>${escapeHtml(window.positionChatCurrentSymbol)}</strong>... <i class="fas fa-spinner fa-spin" style="margin-left: 4px;"></i>
             </div>
         </div>
     `;
@@ -5161,7 +5164,7 @@ function setupPositionChat() {
         if (data.error) {
             messagesContainer.innerHTML += `
                 <div style="background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); padding: 12px; border-radius: 8px; font-size: 0.9rem;">
-                    <i class="fas fa-exclamation-triangle"></i> Error: ${data.error}
+                    <i class="fas fa-exclamation-triangle"></i> Error: ${escapeHtml(data.error)}
                 </div>
             `;
             messagesContainer.scrollTop = messagesContainer.scrollHeight;
@@ -5175,7 +5178,7 @@ function setupPositionChat() {
                         <i class="fas fa-robot" style="font-size: 0.8rem;"></i>
                     </div>
                     <div class="eval-markdown-body" style="background: var(--md-sys-color-surface); padding: 12px 16px; border-radius: 4px 12px 12px 12px; flex: 1; border: 1px solid var(--md-sys-color-outline-variant); font-size: 0.95rem; line-height: 1.5; color: var(--md-sys-color-on-surface);">
-                        ${typeof marked !== 'undefined' ? marked.parse(data.response) : data.response}
+                        ${safeMarkdown(data.response)}
                     </div>
                 </div>
             `;
@@ -5190,3 +5193,389 @@ function setupPositionChat() {
 }
 
 // (setupPositionChat is registered in the main DOMContentLoaded handler above)
+
+// ===== WEALTH OS: PLANNING, GOALS, LOOK-THROUGH, ALERTS, SCENARIOS & FLEX TAX =====
+function _renderBarRows(obj, containerEl, color = 'var(--md-sys-color-primary)') {
+    if (!containerEl) return;
+    const entries = Object.entries(obj || {});
+    if (entries.length === 0) {
+        containerEl.innerHTML = '<div style="font-size: 0.85rem; color: var(--md-sys-color-outline);">No data yet. Add assets or connect IBKR.</div>';
+        return;
+    }
+    containerEl.innerHTML = entries.map(([label, pct]) => `
+        <div style="margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 2px;">
+                <span>${escapeHtml(label)}</span>
+                <span style="font-weight: 600;">${Number(pct).toFixed(1)}%</span>
+            </div>
+            <div style="width: 100%; height: 6px; background: var(--md-sys-color-surface-variant); border-radius: 3px; overflow: hidden;">
+                <div style="width: ${Math.min(100, Math.max(0, Number(pct)))}%; height: 100%; background: ${color};"></div>
+            </div>
+        </div>
+    `).join('');
+}
+
+window.loadWealthPlanning = async function () {
+    try {
+        const [ovResp, profResp] = await Promise.all([
+            fetch('/api/wealth/overview'),
+            fetch('/api/wealth/profile')
+        ]);
+        const ovData = await ovResp.json();
+        const profData = await profResp.json();
+        if (!ovData.success) return;
+
+        const w = ovData.data;
+        const t = w.totals || {};
+        const p3a = w.pillar_3a || {};
+        const comm = w.commission_efficiency || {};
+
+        const setEl = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+        const fmtChf = v => 'CHF ' + Number(v || 0).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        setEl('ww-total-nw', fmtChf(t.total_net_worth_chf));
+        setEl('ww-investable', fmtChf(t.investable_wealth_chf));
+        setEl('ww-ringfenced', fmtChf(t.ring_fenced_chf));
+        setEl('ww-comm-drag', `${Number(comm.single_ticket_fee_pct || 0).toFixed(2)}%`);
+        setEl('ww-p3a-ytd', `${fmtChf(p3a.total_contributed_chf)} / ${Number(p3a.annual_limit_chf || 7258).toLocaleString('de-CH')}`);
+
+        // Pillar 3a detail panel
+        const p3aEl = document.getElementById('ww-p3a-panel');
+        if (p3aEl) {
+            const provRows = Object.entries(p3a.by_provider || {})
+                .map(([k, v]) => `<div style="display:flex;justify-content:space-between;font-size:0.85rem;"><span>${escapeHtml(k)}</span><span>${fmtChf(v)}</span></div>`)
+                .join('');
+            const statusBadge = p3a.is_maxed
+                ? '<span style="color:#198754;font-weight:700;">MAXED</span>'
+                : `<span style="color:#fd7e14;font-weight:700;">CHF ${Number(p3a.remaining_room_chf || 0).toFixed(0)} remaining</span>`;
+            p3aEl.innerHTML = `
+                <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:6px;">
+                    <span>${escapeHtml(p3a.year)} Progress (${Number(p3a.pct_filled || 0).toFixed(1)}%)</span>
+                    ${statusBadge}
+                </div>
+                <div style="width:100%;height:8px;background:var(--md-sys-color-surface-variant);border-radius:4px;overflow:hidden;margin-bottom:8px;">
+                    <div style="width:${Math.min(100, Number(p3a.pct_filled || 0))}%;height:100%;background:${p3a.is_maxed ? '#198754' : 'var(--md-sys-color-primary)'};"></div>
+                </div>
+                ${provRows}
+                <div style="font-size:0.78rem;color:var(--md-sys-color-on-surface-variant);margin-top:6px;">
+                    Est. ZH tax savings: ${fmtChf(p3a.estimated_tax_savings_chf)}
+                </div>
+            `;
+        }
+
+        _renderBarRows(w.currency_exposure_pct, document.getElementById('ww-currency-panel'), 'var(--md-sys-color-primary)');
+        _renderBarRows(w.asset_class_exposure_pct, document.getElementById('ww-assetclass-panel'), 'var(--md-sys-color-tertiary)');
+
+        // Look-through company concentration table
+        const compEl = document.getElementById('ww-company-panel');
+        if (compEl) {
+            const rows = w.lookthrough_companies || [];
+            if (rows.length === 0) {
+                compEl.innerHTML = '<div style="font-size:0.85rem;color:var(--md-sys-color-outline);padding:8px;">Connect IBKR to compute look-through company overlap.</div>';
+            } else {
+                compEl.innerHTML = `
+                    <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+                        <thead>
+                            <tr style="border-bottom:1px solid var(--md-sys-color-outline-variant);text-align:left;">
+                                <th style="padding:8px;">Company</th>
+                                <th style="padding:8px;">Direct (CHF)</th>
+                                <th style="padding:8px;">Direct %</th>
+                                <th style="padding:8px;">Look-Through (CHF)</th>
+                                <th style="padding:8px;">Effective %</th>
+                                <th style="padding:8px;">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rows.map(r => `
+                                <tr style="border-bottom:1px solid var(--md-sys-color-outline-variant);">
+                                    <td style="padding:8px;font-weight:500;">${escapeHtml(r.company)}</td>
+                                    <td style="padding:8px;">${Number(r.direct_chf).toLocaleString('de-CH', { maximumFractionDigits: 0 })}</td>
+                                    <td style="padding:8px;">${Number(r.direct_pct_ibkr).toFixed(1)}%</td>
+                                    <td style="padding:8px;">${Number(r.lookthrough_chf).toLocaleString('de-CH', { maximumFractionDigits: 0 })}</td>
+                                    <td style="padding:8px;font-weight:700;color:${r.exceeds_cap ? '#dc3545' : 'inherit'};">${Number(r.lookthrough_pct_ibkr).toFixed(1)}%</td>
+                                    <td style="padding:8px;">${r.exceeds_cap ? '<span style="color:#dc3545;font-weight:600;">Over 15% Cap</span>' : '<span style="color:#198754;">OK</span>'}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+            }
+        }
+
+        // Milestones grid
+        const msEl = document.getElementById('ww-milestones-grid');
+        if (msEl) {
+            const ms = w.milestones || {};
+            const ef = ms.emergency_fund || {};
+            const edu = ms.son_education || {};
+            const ulip = ms.ulip_maturity || {};
+            const ret = ms.retirement || {};
+            msEl.innerHTML = `
+                <div class="md-card filled">
+                    <div style="font-size:0.8rem;opacity:0.8;">${escapeHtml(ef.title || 'Emergency Fund')}</div>
+                    <div style="font-size:1.2rem;font-weight:700;margin:4px 0;">${fmtChf(ef.current_chf)} / ${fmtChf(ef.target_chf)}</div>
+                    <div style="font-size:0.78rem;">${ef.is_ring_fenced_tracked ? `${Number(ef.pct || 0).toFixed(1)}% ring-fenced` : 'Tag your emergency savings asset to track'}</div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size:0.8rem;opacity:0.8;">${escapeHtml(edu.title || "Son's Education")} (${escapeHtml(edu.target_year || 2041)})</div>
+                    <div style="font-size:1.2rem;font-weight:700;margin:4px 0;">${fmtChf(edu.current_chf)} / ${fmtChf(edu.target_chf)}</div>
+                    <div style="font-size:0.78rem;">${Number(edu.pct || 0).toFixed(1)}% funded</div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size:0.8rem;opacity:0.8;">${escapeHtml(ulip.title || 'Kotak ULIP Maturity')}</div>
+                    <div style="font-size:1.2rem;font-weight:700;margin:4px 0;">~${fmtChf(ulip.tracked_value_chf || ulip.expected_value_chf_est)}</div>
+                    <div style="font-size:0.78rem;">Matures ${escapeHtml(ulip.maturity_date || '2029-12-01')} (${escapeHtml(ulip.months_remaining ?? '?')} mo left)</div>
+                </div>
+                <div class="md-card filled">
+                    <div style="font-size:0.8rem;opacity:0.8;">${escapeHtml(ret.title || 'Retirement')} (${escapeHtml(ret.target_year || 2055)})</div>
+                    <div style="font-size:1.2rem;font-weight:700;margin:4px 0;">${fmtChf(ret.current_chf)} / ${fmtChf(ret.target_chf)}</div>
+                    <div style="font-size:0.78rem;">${Number(ret.pct || 0).toFixed(1)}% (IBKR + Pillar 3a)</div>
+                </div>
+            `;
+        }
+
+        // Populate profile form
+        if (profData && profData.success && profData.profile) {
+            const p = profData.profile;
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = v; };
+            setVal('wp-age', p.personal?.age ?? 36);
+            setVal('wp-ibkr-monthly', p.cashflow?.ibkr_monthly_contribution_chf ?? 500);
+            setVal('wp-flat-fee', p.execution_rules?.ibkr_flat_commission_chf ?? 5);
+            setVal('wp-ef-target', p.milestones?.emergency_fund?.target_chf ?? 30000);
+            setVal('wp-ret-location', p.personal?.retirement_location ?? 'open_ch_or_india');
+        }
+    } catch (err) {
+        console.error('Error loading Wealth & Goals:', err);
+    }
+};
+
+window.recordPillar3aContribution = async function (e) {
+    e.preventDefault();
+    const provider = document.getElementById('p3a-provider').value;
+    const amount = parseFloat(document.getElementById('p3a-amount').value);
+    const mode = document.getElementById('p3a-mode').value;
+    if (isNaN(amount) || amount < 0) return;
+    try {
+        const resp = await fetch('/api/wealth/pillar3a', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider, amount_chf: amount, mode })
+        });
+        const data = await resp.json();
+        if (data.success) {
+            document.getElementById('p3a-amount').value = '';
+            loadWealthPlanning();
+        } else {
+            alert('Error updating Pillar 3a: ' + (data.error || 'Unknown error'));
+        }
+    } catch (err) {
+        alert('Error updating Pillar 3a: ' + err.message);
+    }
+};
+
+window.saveWealthProfile = async function (e) {
+    e.preventDefault();
+    const patch = {
+        personal: {
+            age: parseInt(document.getElementById('wp-age').value, 10) || 36,
+            retirement_location: document.getElementById('wp-ret-location').value
+        },
+        cashflow: {
+            ibkr_monthly_contribution_chf: parseFloat(document.getElementById('wp-ibkr-monthly').value) || 0
+        },
+        execution_rules: {
+            ibkr_flat_commission_chf: parseFloat(document.getElementById('wp-flat-fee').value) || 0
+        },
+        milestones: {
+            emergency_fund: {
+                target_chf: parseFloat(document.getElementById('wp-ef-target').value) || 30000
+            }
+        }
+    };
+    try {
+        const resp = await fetch('/api/wealth/profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch)
+        });
+        const data = await resp.json();
+        if (data.success) {
+            alert('Wealth profile saved!');
+            loadWealthPlanning();
+        } else {
+            alert('Error saving profile: ' + (data.error || 'Unknown error'));
+        }
+    } catch (err) {
+        alert('Error saving profile: ' + err.message);
+    }
+};
+
+window.loadRiskAndScenarios = async function () {
+    const container = document.getElementById('rs-alerts-container');
+    if (container) container.innerHTML = '<div style="font-size:0.85rem;color:var(--md-sys-color-outline);">Loading alerts...</div>';
+    try {
+        const resp = await fetch('/api/alerts');
+        const data = await resp.json();
+        const alerts = data.alerts || [];
+        if (!container) return;
+        if (alerts.length === 0) {
+            container.innerHTML = '<div style="font-size:0.9rem;color:var(--md-sys-color-on-surface-variant);">No active alerts (connect IBKR for live portfolio alerts).</div>';
+            return;
+        }
+        container.innerHTML = alerts.map(a => {
+            const border = a.priority === 'high' ? '#dc3545' : (a.priority === 'medium' ? '#fd7e14' : '#198754');
+            return `
+                <div style="border-left: 4px solid ${border}; padding: 10px 14px; margin-bottom: 8px; background: var(--md-sys-color-surface-container-low); border-radius: 0 8px 8px 0;">
+                    <div style="display:flex;justify-content:space-between;font-weight:600;font-size:0.92rem;">
+                        <span>${escapeHtml(a.title)}</span>
+                        <span style="text-transform:uppercase;font-size:0.72rem;color:${border};">${escapeHtml(a.priority)}</span>
+                    </div>
+                    <div style="font-size:0.84rem;color:var(--md-sys-color-on-surface-variant);margin-top:2px;">${escapeHtml(a.message)}</div>
+                    ${a.action_required ? `<div style="font-size:0.8rem;margin-top:4px;">Action: ${escapeHtml(a.action_required)}</div>` : ''}
+                </div>
+            `;
+        }).join('');
+    } catch (err) {
+        if (container) container.innerHTML = `<div style="color:#dc3545;">Error loading alerts: ${escapeHtml(err.message)}</div>`;
+    }
+};
+
+window.runStressTests = async function () {
+    const out = document.getElementById('rs-stress-results');
+    const scenarios = Array.from(document.querySelectorAll('.stress-chk:checked')).map(c => c.value);
+    if (!out) return;
+    out.innerHTML = 'Running stress tests...';
+    try {
+        const resp = await fetch('/api/scenario/stress-test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scenarios, include_manual: true })
+        });
+        const data = await resp.json();
+        const results = data.stress_test?.scenarios || {};
+        const rows = Object.values(results);
+        if (rows.length === 0) {
+            out.innerHTML = `<div style="color:var(--md-sys-color-outline);">${escapeHtml(data.stress_test?.error || 'No scenario results available (connect IBKR or add manual assets).')}</div>`;
+            return;
+        }
+        out.innerHTML = `
+            <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+                <thead>
+                    <tr style="border-bottom:1px solid var(--md-sys-color-outline-variant);text-align:left;">
+                        <th style="padding:8px;">Scenario</th>
+                        <th style="padding:8px;">Stressed Value (CHF)</th>
+                        <th style="padding:8px;">Impact (CHF)</th>
+                        <th style="padding:8px;">Impact (%)</th>
+                        <th style="padding:8px;">Resilience</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rows.map(r => `
+                        <tr style="border-bottom:1px solid var(--md-sys-color-outline-variant);">
+                            <td style="padding:8px;font-weight:500;">${escapeHtml(r.name)}</td>
+                            <td style="padding:8px;">${Number(r.stressed_value).toLocaleString('de-CH', { maximumFractionDigits: 0 })}</td>
+                            <td style="padding:8px;color:${r.drawdown_chf < 0 ? '#dc3545' : '#198754'};font-weight:600;">${Number(r.drawdown_chf).toLocaleString('de-CH', { maximumFractionDigits: 0 })}</td>
+                            <td style="padding:8px;color:${r.drawdown_pct < 0 ? '#dc3545' : '#198754'};">${Number(r.drawdown_pct).toFixed(2)}%</td>
+                            <td style="padding:8px;">${escapeHtml(r.resilience_rating)} (${Number(r.resilience_score).toFixed(0)})</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (err) {
+        out.innerHTML = `<div style="color:#dc3545;">Error: ${escapeHtml(err.message)}</div>`;
+    }
+};
+
+window.runRebalanceSimulation = async function () {
+    const out = document.getElementById('rs-rebalance-results');
+    const raw = document.getElementById('rs-rebalance-input')?.value || '{}';
+    if (!out) return;
+    let target;
+    try {
+        target = JSON.parse(raw);
+    } catch (_) {
+        out.innerHTML = '<div style="color:#dc3545;">Invalid JSON target allocation.</div>';
+        return;
+    }
+    try {
+        const resp = await fetch('/api/scenario/rebalance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target_allocation: target })
+        });
+        const data = await resp.json();
+        const plan = data.rebalancing_plan || {};
+        if (plan.error) {
+            out.innerHTML = `<div style="color:#dc3545;">${escapeHtml(plan.error)}</div>`;
+            return;
+        }
+        const orders = plan.orders || [];
+        if (orders.length === 0) {
+            out.innerHTML = '<div style="color:#198754;">Portfolio is already aligned within tolerance.</div>';
+            return;
+        }
+        out.innerHTML = `
+            <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+                <thead>
+                    <tr style="border-bottom:1px solid var(--md-sys-color-outline-variant);text-align:left;">
+                        <th style="padding:8px;">Symbol</th>
+                        <th style="padding:8px;">Action</th>
+                        <th style="padding:8px;">Amount (CHF)</th>
+                        <th style="padding:8px;">Current %</th>
+                        <th style="padding:8px;">Target %</th>
+                        <th style="padding:8px;">CHF 5 Fee Drag</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${orders.map(o => {
+                        const feePct = o.trade_amount_chf > 0 ? (5.0 / o.trade_amount_chf) * 100 : 0;
+                        return `
+                            <tr style="border-bottom:1px solid var(--md-sys-color-outline-variant);">
+                                <td style="padding:8px;font-weight:600;">${escapeHtml(o.symbol)}</td>
+                                <td style="padding:8px;color:${o.action === 'BUY' ? '#198754' : '#dc3545'};font-weight:600;">${escapeHtml(o.action)}</td>
+                                <td style="padding:8px;">${Number(o.trade_amount_chf).toLocaleString('de-CH', { maximumFractionDigits: 0 })}</td>
+                                <td style="padding:8px;">${Number(o.current_pct).toFixed(1)}%</td>
+                                <td style="padding:8px;">${Number(o.target_pct).toFixed(1)}%</td>
+                                <td style="padding:8px;color:${feePct > 0.5 ? '#fd7e14' : '#198754'};">${feePct.toFixed(2)}%</td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (err) {
+        out.innerHTML = `<div style="color:#dc3545;">Error: ${escapeHtml(err.message)}</div>`;
+    }
+};
+
+window.uploadFlexTaxXml = async function () {
+    const fileInput = document.getElementById('flex-tax-xml-file');
+    const statusEl = document.getElementById('flex-tax-upload-status');
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+        if (statusEl) statusEl.textContent = 'Please select an IBKR Flex Query XML file first.';
+        return;
+    }
+    const fd = new FormData();
+    fd.append('file', fileInput.files[0]);
+    if (statusEl) statusEl.textContent = 'Uploading & parsing...';
+    try {
+        const resp = await fetch('/api/export/tax-flex-import', { method: 'POST', body: fd });
+        const data = await resp.json();
+        if (data.success && statusEl) {
+            const imp = data.imported;
+            const divCount = Object.keys(imp.dividends_chf_by_symbol || {}).length;
+            const isinCount = Object.keys(imp.isin_by_symbol || {}).length;
+            statusEl.style.color = '#198754';
+            statusEl.textContent = `Imported ${imp.tax_year}: ${isinCount} ISINs, ${divCount} dividend symbols.`;
+        } else if (statusEl) {
+            statusEl.style.color = '#dc3545';
+            statusEl.textContent = data.error || 'Import failed.';
+        }
+    } catch (err) {
+        if (statusEl) {
+            statusEl.style.color = '#dc3545';
+            statusEl.textContent = err.message;
+        }
+    }
+};
