@@ -11,6 +11,7 @@ Threading architecture:
 
 import asyncio
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -40,6 +41,7 @@ class IBKRConnector:
         self.connected = False
         self.monitoring = False
         self.simulation_mode = False
+        self.last_error: Optional[str] = None
         self.host = IBKR_CONFIG.get('host', '127.0.0.1')
         self.port = IBKR_CONFIG.get('port', 7496)
         self.client_id = IBKR_CONFIG.get('client_id', 25)
@@ -87,7 +89,7 @@ class IBKRConnector:
     # ── Connection status ─────────────────────────────────────────────────
 
     def get_connection_status(self) -> Dict[str, Any]:
-        return {
+        status: Dict[str, Any] = {
             'connected': self.connected,
             'monitoring': self.monitoring,
             'simulation': self.simulation_mode,
@@ -95,6 +97,9 @@ class IBKRConnector:
             'port': self.port,
             'timestamp': datetime.now().isoformat(),
         }
+        if self.last_error:
+            status['error'] = self.last_error
+        return status
 
     # ── Connect / Disconnect ──────────────────────────────────────────────
 
@@ -106,6 +111,7 @@ class IBKRConnector:
                 self.ib.connectAsync(self.host, self.port, clientId=self.client_id, timeout=10),
                 timeout=15.0,
             )
+            self.last_error = None
             self.simulation_mode = False
             self.connected = True
             self.logger.info("Connected to IBKR")
@@ -115,11 +121,23 @@ class IBKRConnector:
         except Exception as e:
             self.logger.error(f"Failed to connect to IBKR: {e}")
             self.connected = False
-            self.simulation_mode = True
-            self.logger.warning("⚠️ Falling back to SIMULATION MODE")
-            self._simulate_mock_data()
-            self.connected = True
-            return True
+            self.simulation_mode = False
+            self.last_error = (
+                f"Could not connect to IBKR TWS/Gateway at {self.host}:{self.port} ({e}). "
+                "Make sure TWS or IB Gateway is running with API enabled."
+            )
+            allow_sim = os.getenv('IBKR_ALLOW_SIMULATION', '').strip().lower() in ('1', 'true', 'yes')
+            if allow_sim:
+                self.simulation_mode = True
+                self.logger.warning("⚠️ IBKR_ALLOW_SIMULATION enabled — falling back to SIMULATION MODE")
+                self._simulate_mock_data()
+                self.connected = True
+                return True
+            with self._lock:
+                self._account_summary = {}
+                self._positions = []
+                self._last_update = None
+            return False
 
     def disconnect(self):
         """Disconnect from IBKR."""
@@ -130,6 +148,7 @@ class IBKRConnector:
                     self._run_on_ib_loop(self._async_disconnect(), timeout=10.0)
                 self.connected = False
                 self.simulation_mode = False
+                self.last_error = None
                 self.logger.info("Disconnected from IBKR")
         except Exception as e:
             self.logger.error(f"Error during disconnect: {e}")

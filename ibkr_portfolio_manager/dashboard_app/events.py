@@ -40,11 +40,12 @@ def handle_disconnect():
     """Handle client disconnection"""
     logger.info(f"Client disconnected: {request.sid}")
 
-def enrich_portfolio_data(portfolio_data):
+def enrich_portfolio_data(portfolio_data, is_simulation: bool = False):
     """Enrich portfolio positions with historical metrics (Sparklines, Week Change, etc.)"""
     positions = portfolio_data.get('positions', [])
-    # Batch update all positions in one atomic disk write
-    position_tracker.update_positions(positions)
+    # Never pollute real position history with simulated mock data
+    if not is_simulation:
+        position_tracker.update_positions(positions)
     for pos in positions:
         symbol = pos.get('Symbol', '')
         market_value = pos.get('Market Value', 0)
@@ -73,7 +74,10 @@ def handle_connect_ibkr():
             portfolio_data = connector.get_portfolio_data()
             
             # ENRICH DATA (Sparklines, etc.)
-            portfolio_data = enrich_portfolio_data(portfolio_data)
+            portfolio_data = enrich_portfolio_data(
+                portfolio_data,
+                is_simulation=connector._is_simulation_mode(),
+            )
             
             # ADD MANUAL ASSETS SEPARATELY
             try:
@@ -99,10 +103,11 @@ def handle_connect_ibkr():
             emit('connection_status', {
                 'connected': False,
                 'monitoring': False,
+                'simulation': False,
                 'trading_mode': connector.trading_mode,
                 'port': connector.port,
                 'timestamp': datetime.now().isoformat(),
-                'error': 'Connection failed - check TWS/Gateway'
+                'error': connector.last_error or f'Connection failed at {connector.host}:{connector.port} - ensure IBKR TWS/Gateway is running.'
             })
     except Exception as e:
         logger.error(f"Error in IBKR connection: {e}")
@@ -155,7 +160,8 @@ def handle_data_update():
             portfolio_data = connector.get_portfolio_data()
             
             # Enrich with historical metrics
-            portfolio_data = enrich_portfolio_data(portfolio_data)
+            is_sim = connector._is_simulation_mode()
+            portfolio_data = enrich_portfolio_data(portfolio_data, is_simulation=is_sim)
 
             # DIAGNOSTIC: LOG DATA FOR USER VERIFICATION
             logger.info("\n" + "="*50)
@@ -185,7 +191,8 @@ def handle_data_update():
             except Exception as e:
                 logger.error(f"Error getting manual assets: {e}")
             
-            logger.info(f"Retrieved real IBKR data: {len(portfolio_data.get('positions', []))} positions")
+            data_label = "simulated" if is_sim else "real"
+            logger.info(f"Retrieved {data_label} IBKR data: {len(portfolio_data.get('positions', []))} positions")
             emit('portfolio_update', portfolio_data)
         else:
 

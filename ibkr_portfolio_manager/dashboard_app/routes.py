@@ -265,6 +265,8 @@ def api_status():
         return jsonify({
             'status': 'online',
             'ibkr_connected': connector.connected,
+            'simulation': connector.simulation_mode,
+            'port': connector.port,
             'timestamp': datetime.now().isoformat()
         })
     except Exception as e:

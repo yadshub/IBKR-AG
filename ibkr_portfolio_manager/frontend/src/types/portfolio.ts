@@ -22,6 +22,7 @@ export const DEFAULT_AI_MODEL = 'gemini-4-helium';
 export interface ConnectionStatus {
   connected: boolean;
   monitoring?: boolean;
+  simulation?: boolean;
   trading_mode?: string;
   port?: number;
   timestamp?: string;

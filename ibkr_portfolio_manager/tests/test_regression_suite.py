@@ -602,3 +602,65 @@ def test_flask_routes_smoke_and_security(tmp_path, monkeypatch):
     )
     assert pdf_res.status_code == 200
     assert pdf_res.data.startswith(b"%PDF")
+
+
+def test_ibkr_connector_no_silent_simulation_fallback(monkeypatch):
+    import logging
+    import threading
+    from ibkr_connector import IBKRConnector
+
+    def _make_connector():
+        conn = object.__new__(IBKRConnector)
+        conn.connected = False
+        conn.monitoring = False
+        conn.simulation_mode = False
+        conn.last_error = None
+        conn.host = "127.0.0.1"
+        conn.port = 7497
+        conn.client_id = 1
+        conn.trading_mode = "paper"
+        conn.logger = logging.getLogger("test_ibkr")
+        conn._account_summary = {"account_id": "STALE"}
+        conn._positions = [{"Symbol": "STALE"}]
+        conn._last_update = None
+        conn._lock = threading.Lock()
+        conn.ib = SimpleNamespace(connectAsync=MagicMock(return_value="coro"))
+
+        def _fail_run(coro, timeout=15.0):
+            raise ConnectionRefusedError("refused")
+
+        conn._run_on_ib_loop = _fail_run
+        return conn
+
+    # Default: no silent simulation fallback
+    monkeypatch.delenv("IBKR_ALLOW_SIMULATION", raising=False)
+    conn = _make_connector()
+    assert conn.connect() is False
+    assert conn.connected is False
+    assert conn.simulation_mode is False
+    assert "127.0.0.1:7497" in (conn.last_error or "")
+    assert conn.get_positions() == []
+    assert conn.get_account_summary() == {}
+    assert conn.get_connection_status()["error"] == conn.last_error
+
+    # Explicit opt-in: simulation mode enabled
+    monkeypatch.setenv("IBKR_ALLOW_SIMULATION", "true")
+    sim_conn = _make_connector()
+    assert sim_conn.connect() is True
+    assert sim_conn.connected is True
+    assert sim_conn.simulation_mode is True
+
+
+def test_enrich_portfolio_data_skips_history_write_in_simulation(monkeypatch):
+    from dashboard_app import events as events_mod
+
+    spy = MagicMock()
+    monkeypatch.setattr(events_mod.position_tracker, "update_positions", spy)
+    monkeypatch.setattr(events_mod.position_tracker, "get_position_metrics", lambda *a, **k: {})
+
+    sample = {"positions": [{"Symbol": "ABBN", "Market Value": 100.0, "Market Price": 50.0}]}
+    events_mod.enrich_portfolio_data(sample, is_simulation=True)
+    spy.assert_not_called()
+
+    events_mod.enrich_portfolio_data(sample, is_simulation=False)
+    spy.assert_called_once()

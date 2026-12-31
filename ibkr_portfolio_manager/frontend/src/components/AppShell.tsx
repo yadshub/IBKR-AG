@@ -459,24 +459,51 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </Tooltip>
 
             {/* IBKR Connection Chip */}
-            <Chip
-              size="small"
-              icon={connectionStatus.connected ? <WifiRoundedIcon fontSize="small" /> : <WifiOffRoundedIcon fontSize="small" />}
-              label={
-                connectionStatus.connected
+            {(() => {
+              const isSim = Boolean(connectionStatus.connected && connectionStatus.simulation);
+              const chipTooltip =
+                connectionStatus.error ||
+                (isSim
+                  ? 'Showing simulated mock data — IBKR TWS/Gateway is not connected'
+                  : connectionStatus.connected
+                    ? `Connected on port ${connectionStatus.port ?? ''}`
+                    : 'Not connected to IBKR TWS/Gateway');
+              const chipLabel = isSim
+                ? 'Simulation (Mock)'
+                : connectionStatus.connected
                   ? `Connected${connectionStatus.trading_mode ? ` (${connectionStatus.trading_mode})` : ''}`
-                  : 'Disconnected'
-              }
-              sx={{
-                bgcolor: connectionStatus.connected
+                  : 'Disconnected';
+              const chipBg = isSim
+                ? 'rgba(245, 158, 11, 0.16)'
+                : connectionStatus.connected
                   ? theme.palette.profit.bg
-                  : theme.palette.m3.errorContainer,
-                color: connectionStatus.connected
+                  : theme.palette.m3.errorContainer;
+              const chipColor = isSim
+                ? theme.palette.warning.main
+                : connectionStatus.connected
                   ? theme.palette.profit.main
-                  : theme.palette.m3.onErrorContainer,
-                display: { xs: 'none', sm: 'inline-flex' },
-              }}
-            />
+                  : theme.palette.m3.onErrorContainer;
+              return (
+                <Tooltip title={chipTooltip}>
+                  <Chip
+                    size="small"
+                    icon={
+                      connectionStatus.connected ? (
+                        <WifiRoundedIcon fontSize="small" />
+                      ) : (
+                        <WifiOffRoundedIcon fontSize="small" />
+                      )
+                    }
+                    label={chipLabel}
+                    sx={{
+                      bgcolor: chipBg,
+                      color: chipColor,
+                      display: { xs: 'none', sm: 'inline-flex' },
+                    }}
+                  />
+                </Tooltip>
+              );
+            })()}
 
             {/* Connect / Disconnect Button */}
             <Button

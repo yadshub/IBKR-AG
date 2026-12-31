@@ -58,6 +58,11 @@ export function initSocket(): Socket {
     store().setConnectionStatus(status);
     if (status?.error) {
       store().showToast(`IBKR connection issue: ${status.error}`, 'error');
+    } else if (status?.connected && status?.simulation) {
+      store().showToast(
+        'Connected in simulation mode (mock data) — IBKR TWS/Gateway is not connected.',
+        'warning',
+      );
     }
   });
 
