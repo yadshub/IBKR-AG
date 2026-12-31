@@ -196,7 +196,8 @@ export const RemittancePage: React.FC = () => {
             <Tooltip title="Edit transaction">
               <IconButton
                 size="small"
-                onClick={() => {
+                onClick={(e) => {
+                  e.currentTarget.blur();
                   const row = info.row.original;
                   setEditTarget(row);
                   setEditForm({
@@ -368,7 +369,7 @@ export const RemittancePage: React.FC = () => {
 
       <Dialog open={Boolean(editTarget)} onClose={() => setEditTarget(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Edit Transfer</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: 1.5 }}>
+        <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '16px !important' }}>
           <TextField
             size="small"
             type="date"

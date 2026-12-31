@@ -634,7 +634,7 @@ export const RiskScenariosPage: React.FC = () => {
                 key={idx}
                 sx={{
                   display: 'grid',
-                  gridTemplateColumns: { xs: '100px 1fr 120px 40px', sm: '120px 1fr 160px 40px' },
+                  gridTemplateColumns: { xs: '100px 1fr 120px 40px', sm: '120px 220px 160px 40px' },
                   gap: 1.5,
                   alignItems: 'center',
                 }}

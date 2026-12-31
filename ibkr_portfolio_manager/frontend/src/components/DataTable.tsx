@@ -83,7 +83,7 @@ export function DataTable<T extends object>({
               value={globalFilter ?? ''}
               onChange={(e) => setGlobalFilter(e.target.value)}
               placeholder={searchPlaceholder}
-              sx={{ minWidth: { xs: '100%', sm: 260 } }}
+              sx={{ minWidth: { xs: '100%', sm: 310 } }}
               slotProps={{
                 input: {
                   startAdornment: (

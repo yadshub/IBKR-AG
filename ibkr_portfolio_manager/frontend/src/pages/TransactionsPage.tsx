@@ -372,7 +372,15 @@ export const TransactionsPage: React.FC = () => {
                 <input type="file" hidden accept=".xml" onChange={handleImportFlex} />
               </Button>
 
-              <Button size="small" variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setAddOpen(true)}>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<AddRoundedIcon />}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setAddOpen(true);
+                }}
+              >
                 Add
               </Button>
 
@@ -409,7 +417,7 @@ export const TransactionsPage: React.FC = () => {
       <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="sm" fullWidth>
         <Box component="form" onSubmit={handleAdd}>
           <DialogTitle>Add Transaction</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: 1.5 }}>
+          <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: '16px !important' }}>
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
               <TextField
                 size="small"

@@ -59,12 +59,13 @@ def get_whole_wallet_snapshot(
     portfolio_data: Optional[Dict[str, Any]],
     manual_assets: Optional[List[Dict[str, Any]]] = None,
     profile: Optional[Dict[str, Any]] = None,
+    fx_rates: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """Build complete whole-wallet view including look-through exposures & rules."""
     prof_mgr = get_wealth_profile_manager()
     prof = profile if profile is not None else prof_mgr.get_profile()
     assets = manual_assets if manual_assets is not None else manual_asset_manager.get_all_assets()
-    norm = normalize_portfolio_data(portfolio_data)
+    norm = normalize_portfolio_data(portfolio_data, fx_rates=fx_rates)
 
     bucket_totals: Dict[str, float] = {}
     currency_totals: Dict[str, float] = {}
@@ -134,7 +135,7 @@ def get_whole_wallet_snapshot(
             continue
         ccy = str(asset.get("currency") or "CHF").strip().upper()
         bal = float(asset.get("balance") or 0.0)
-        val_chf, _ = convert_to_chf(bal, ccy)
+        val_chf, _ = convert_to_chf(bal, ccy, fx_rates=fx_rates)
         if val_chf <= 0:
             continue
         manual_total_chf += val_chf
@@ -235,7 +236,7 @@ def get_whole_wallet_snapshot(
     ef_pct = round(min(100.0, (emergency_fund_chf / ef_target) * 100.0), 1) if ef_target > 0 else 0.0
 
     ulip_cfg = ms_cfg.get("ulip_maturity", {})
-    ulip_expected_chf = to_chf(float(ulip_cfg.get("expected_inr", 4070000.0)), "INR")
+    ulip_expected_chf = to_chf(float(ulip_cfg.get("expected_inr", 4070000.0)), "INR", fx_rates=fx_rates)
     ulip_months_left = _months_until(str(ulip_cfg.get("maturity_date", "2029-12-01")))
 
     edu_cfg = ms_cfg.get("son_education", {})

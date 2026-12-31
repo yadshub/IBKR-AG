@@ -49,6 +49,8 @@ export const OverviewPage: React.FC = () => {
   const news = usePortfolioStore((s) => s.news);
   const newsLoading = usePortfolioStore((s) => s.newsLoading);
   const lastUpdatedAt = usePortfolioStore((s) => s.lastUpdatedAt);
+  const fxUpdatedAt = usePortfolioStore((s) => s.fxMeta?.updated_at);
+  const portfolioTimestamp = portfolioData?.timestamp;
 
   const [interval, setIntervalMode] = useState<'daily' | 'monthly'>('monthly');
   const [range, setRange] = useState<RangeKey>('ALL');
@@ -67,7 +69,7 @@ export const OverviewPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [portfolioData]);
+  }, [fxUpdatedAt, portfolioTimestamp]);
 
   const account = portfolioData?.account;
   const positions = portfolioData?.positions ?? EMPTY_POSITIONS;
@@ -76,7 +78,8 @@ export const OverviewPage: React.FC = () => {
     account?.ibkr_total_value !== undefined
       ? Number(account.ibkr_total_value)
       : Number(account?.total_value ?? 0);
-  const manualValue = Number(portfolioData?.manual_assets?.total_value_chf ?? 0);
+  const manualValue =
+    wallet?.totals?.manual_total_chf ?? Number(portfolioData?.manual_assets?.total_value_chf ?? 0);
   const netWorth = wallet?.totals?.total_net_worth_chf ?? ibkrValue + manualValue;
   const investedValue = positions.reduce(
     (sum, p) => sum + Number(p['Average Cost'] || 0) * Number(p.Position || 0),

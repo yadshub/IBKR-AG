@@ -156,10 +156,18 @@ export const ManualAssetsPage: React.FC = () => {
     () => [
       {
         accessorKey: 'name',
-        header: 'Name',
-        cell: (info) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{String(info.getValue())}</Typography>,
+        header: 'Asset',
+        cell: (info) => (
+          <Box sx={{ maxWidth: 220 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
+              {String(info.getValue())}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap display="block">
+              {info.row.original.institution}
+            </Typography>
+          </Box>
+        ),
       },
-      { accessorKey: 'institution', header: 'Institution' },
       { accessorKey: 'region', header: 'Region' },
       {
         accessorKey: 'purpose',
@@ -203,7 +211,8 @@ export const ManualAssetsPage: React.FC = () => {
             <Tooltip title="Edit asset">
               <IconButton
                 size="small"
-                onClick={() => {
+                onClick={(e) => {
+                  e.currentTarget.blur();
                   const row = info.row.original;
                   setEditAsset(row);
                   setEditForm({
@@ -235,7 +244,7 @@ export const ManualAssetsPage: React.FC = () => {
   );
 
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '380px 1fr' }, gap: 3, alignItems: 'start' }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '340px minmax(0, 1fr)' }, gap: 3, alignItems: 'start' }}>
       {/* Add Asset Form */}
       <Card>
         <CardContent sx={{ p: 2.5 }}>
@@ -342,7 +351,7 @@ export const ManualAssetsPage: React.FC = () => {
       </Card>
 
       {/* Assets Table */}
-      <Card>
+      <Card sx={{ minWidth: 0 }}>
         <CardContent sx={{ p: 2.5 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -378,7 +387,7 @@ export const ManualAssetsPage: React.FC = () => {
       {/* Full Edit Asset Dialog */}
       <Dialog open={Boolean(editAsset)} onClose={() => setEditAsset(null)} maxWidth="sm" fullWidth>
         <DialogTitle>Edit Asset — {editAsset?.name}</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: 1.5 }}>
+        <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: '16px !important' }}>
           <TextField
             autoFocus
             size="small"

@@ -57,6 +57,7 @@ function mapToChartData(obj: Record<string, number> | undefined) {
 export const WealthGoalsPage: React.FC = () => {
   const theme = useTheme();
   const showToast = usePortfolioStore((s) => s.showToast);
+  const fxUpdatedAt = usePortfolioStore((s) => s.fxMeta?.updated_at);
 
   const [snapshot, setSnapshot] = useState<WholeWalletSnapshot | null>(null);
   const [goalsData, setGoalsData] = useState<GoalsProgressResponse | null>(null);
@@ -120,7 +121,7 @@ export const WealthGoalsPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [fxUpdatedAt, loadData]);
 
   const handlePillar3aSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

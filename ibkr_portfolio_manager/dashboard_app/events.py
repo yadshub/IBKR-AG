@@ -15,6 +15,7 @@ from .services.portfolio_schema import convert_to_chf
 from .services.ai_advisor import get_ai_investment_recommendations
 from .services.manual_assets import manual_asset_manager
 from .services.history_manager import get_history_manager
+from .services.fx_rates import get_fx_service
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,8 @@ def _build_live_portfolio_payload(connector):
 
     try:
         manual_data_list = manual_asset_manager.get_all_assets()
-        total_manual_value = manual_asset_manager.get_total_value_chf()
+        fx_rates = get_fx_service().get_cached_status()['rates']
+        total_manual_value = manual_asset_manager.get_total_value_chf(fx_rates=fx_rates)
         portfolio_data['manual_assets'] = {
             'total_value_chf': total_manual_value,
             'assets': manual_data_list,
@@ -242,8 +244,16 @@ def handle_data_update():
             emit('portfolio_update', portfolio_data)
         else:
 
-            # Return empty data if not connected
-            logger.info("IBKR not connected, sending empty state")
+            # Return empty IBKR state while still surfacing manual assets
+            logger.info("IBKR not connected, sending empty state with manual assets")
+            try:
+                manual_data_list = manual_asset_manager.get_all_assets()
+                fx_rates = get_fx_service().get_cached_status()['rates']
+                total_manual_value = manual_asset_manager.get_total_value_chf(fx_rates=fx_rates)
+            except Exception as e:
+                logger.error(f"Error loading manual assets for disconnected state: {e}")
+                manual_data_list = []
+                total_manual_value = 0.0
             
             emit('portfolio_update', {
                 'account': {
@@ -255,7 +265,7 @@ def handle_data_update():
                     'status': 'disconnected'
                 },
                 'positions': [],
-                'manual_assets': {'total_value_chf': 0, 'assets': []},
+                'manual_assets': {'total_value_chf': total_manual_value, 'assets': manual_data_list},
                 'ai_advisor': {
                     'portfolio_health': {
                         'overall_score': 0,

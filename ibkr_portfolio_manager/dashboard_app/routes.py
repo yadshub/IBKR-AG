@@ -179,7 +179,8 @@ def api_wealth_overview():
     try:
         portfolio_data = get_current_portfolio_data(include_manual=True)
         assets = manual_asset_manager.get_all_assets()
-        snapshot = get_whole_wallet_snapshot(portfolio_data, manual_assets=assets)
+        fx_rates = get_fx_service().get_cached_status()['rates']
+        snapshot = get_whole_wallet_snapshot(portfolio_data, manual_assets=assets, fx_rates=fx_rates)
         return jsonify({'success': True, 'data': snapshot, 'timestamp': datetime.now().isoformat()})
     except Exception as e:
         logger.error(f"Error building whole-wallet overview: {e}")
@@ -704,9 +705,18 @@ def api_shutdown():
 
 @app.route('/api/goals')
 def api_goals():
-    """Get goal progress data"""
+    """Get goal progress data (includes manual assets even when IBKR is disconnected)."""
     try:
-        portfolio_data = get_current_portfolio_data()
+        portfolio_data = get_current_portfolio_data(include_manual=True)
+        if portfolio_data is None:
+            fx_rates = get_fx_service().get_cached_status()['rates']
+            manual_list = manual_asset_manager.get_all_assets()
+            manual_total = manual_asset_manager.get_total_value_chf(fx_rates=fx_rates)
+            portfolio_data = {
+                'account': {'account_id': 'NOT CONNECTED', 'status': 'disconnected', 'total_value': 0.0, 'total_cash': 0.0},
+                'positions': [],
+                'manual_assets': {'total_value_chf': manual_total, 'assets': manual_list},
+            }
         goals_data = get_goal_progress_data(portfolio_data)
         
         return jsonify({

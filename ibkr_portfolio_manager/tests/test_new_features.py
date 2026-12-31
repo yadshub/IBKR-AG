@@ -316,3 +316,49 @@ def test_connector_simulation_daily_pnl_and_executions():
     assert len(execs) == 2
     assert execs[0]["symbol"] == "CHSPI"
     assert execs[0]["source"] == "ibkr_live"
+
+
+def test_goals_include_manual_assets_when_disconnected_and_custom_fx(tmp_path, monkeypatch):
+    from dashboard_app.services.manual_assets import ManualAssetManager
+    from dashboard_app.services.whole_wallet import get_whole_wallet_snapshot
+
+    tmp_assets = ManualAssetManager(data_dir=tmp_path)
+    tmp_assets.add_asset({
+        "name": "Emergency Savings",
+        "institution": "UBS",
+        "category": "cash",
+        "purpose": "emergency_fund",
+        "currency": "CHF",
+        "balance": 30000.0,
+    })
+    tmp_assets.add_asset({
+        "name": "VIAC 3a",
+        "institution": "VIAC",
+        "category": "pension_pillar_3a",
+        "purpose": "pillar_3a",
+        "currency": "CHF",
+        "balance": 5000.0,
+    })
+    tmp_assets.add_asset({
+        "name": "NRE",
+        "institution": "Kotak",
+        "category": "cash",
+        "purpose": "india_earmarked",
+        "currency": "INR",
+        "balance": 1000000.0,
+    })
+
+    monkeypatch.setattr(app_routes, "manual_asset_manager", tmp_assets)
+    monkeypatch.setattr(app_routes, "get_current_portfolio_data", lambda include_manual=True: None)
+
+    client = app.test_client()
+    r = client.get("/api/goals")
+    assert r.status_code == 200
+    data = r.get_json()["data"]
+    assert data["pillar_system"]["pillar_3a"]["current_balance_chf"] == pytest.approx(5000.0)
+    assert data["goals"]["emergency_fund"]["current"] == pytest.approx(30000.0)
+
+    # Custom FX rate applies cleanly in whole_wallet snapshot
+    custom_wallet = get_whole_wallet_snapshot(None, manual_assets=tmp_assets.get_all_assets(), fx_rates={"CHF": 1.0, "INR": 0.009})
+    assert custom_wallet["totals"]["india_earmarked_chf"] == pytest.approx(9000.0)
+
