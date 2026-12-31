@@ -95,7 +95,9 @@ def get_goal_progress_data(portfolio_data: Optional[Dict[str, Any]]) -> Dict[str
     try:
         norm = normalize_portfolio_data(portfolio_data)
         prof_mgr = get_wealth_profile_manager()
-        profile = prof_mgr.get_profile()
+        wealth_profile = prof_mgr.get_profile()
+        wp_personal = wealth_profile.get("personal", {})
+        wp_cashflow = wealth_profile.get("cashflow", {})
         p3a_status = prof_mgr.get_pillar_3a_status()
         ibkr_invested = norm["total_value_chf"]
         cash_chf = norm["total_cash_chf"]
@@ -120,8 +122,9 @@ def get_goal_progress_data(portfolio_data: Optional[Dict[str, Any]]) -> Dict[str
         )
         pillar_3a_balance = _sum_pillar_3a_assets(norm["manual_assets"])
         pillar_3a_limit = p3a_status["annual_limit_chf"]
-        ms_cfg = profile.get("milestones", {})
+        ms_cfg = wealth_profile.get("milestones", {})
         ef_target_profile = float(ms_cfg.get("emergency_fund", {}).get("target_chf", 30000.0))
+        ret_target_profile = ms_cfg.get("retirement", {}).get("target_chf")
         effective_ef_current = ef_tagged if ef_tagged > 0 else cash_chf
 
         goals_file = PROJECT_ROOT / "financial_goals.json"
@@ -129,15 +132,13 @@ def get_goal_progress_data(portfolio_data: Optional[Dict[str, Any]]) -> Dict[str
             with open(goals_file, "r", encoding="utf-8") as fh:
                 goals_config = json.load(fh)
 
-            profile = goals_config.get("user_profile", {})
-            ibkr_monthly = float(profile.get("ibkr_monthly_allocation", 300))
-            viac_monthly = float(profile.get("viac_monthly_allocation", 388))
-            ubs_monthly = float(profile.get("ubs_monthly_allocation", 200))
-            monthly_investment = float(
-                profile.get("monthly_investment_total", ibkr_monthly + viac_monthly + ubs_monthly)
-            )
-            current_age = int(profile.get("current_age", 35))
-            retirement_age = int(profile.get("retirement_age", 65))
+            file_profile = goals_config.get("user_profile", {})
+            ibkr_monthly = float(wp_cashflow.get("ibkr_monthly_contribution_chf", file_profile.get("ibkr_monthly_allocation", 500)))
+            viac_monthly = float(wp_cashflow.get("viac_monthly_contribution_chf", file_profile.get("viac_monthly_allocation", 605)))
+            ubs_monthly = float(wp_cashflow.get("ubs_3a_monthly_contribution_chf", file_profile.get("ubs_monthly_allocation", 0)))
+            monthly_investment = float(ibkr_monthly + viac_monthly + ubs_monthly)
+            current_age = int(wp_personal.get("age", file_profile.get("current_age", 36)))
+            retirement_age = int(wp_personal.get("retirement_age", file_profile.get("retirement_age", 65)))
 
             proj_cfg = goals_config.get("projections", {})
             estimated_annual_return = float(proj_cfg.get("default_return_assumption", 0.06))
@@ -153,7 +154,6 @@ def get_goal_progress_data(portfolio_data: Optional[Dict[str, Any]]) -> Dict[str
                     continue
                 item = goal_data.copy()
                 calc_method = item.get("calculation_method", "portfolio_value")
-                target = float(item.get("target") or 0.0)
 
                 if calc_method == "cash_based":
                     item["current"] = round(effective_ef_current, 2)
@@ -163,11 +163,15 @@ def get_goal_progress_data(portfolio_data: Optional[Dict[str, Any]]) -> Dict[str
                 elif calc_method == "annual_contributions":
                     months_elapsed = datetime.now().month
                     item["current"] = round(monthly_investment * months_elapsed, 2)
+                    if goal_key == "annual_investment_target":
+                        item["target"] = round(monthly_investment * 12, 2)
                 elif calc_method == "pillar_3a":
                     item["current"] = round(p3a_status["total_contributed_chf"], 2)
                     item["target"] = pillar_3a_limit
                 else:
                     item["current"] = round(total_portfolio_value, 2)
+                    if goal_key == "retirement_savings" and ret_target_profile is not None:
+                        item["target"] = float(ret_target_profile)
 
                 goals[goal_key] = item
 

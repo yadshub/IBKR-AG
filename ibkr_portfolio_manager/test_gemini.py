@@ -7,12 +7,15 @@ import logging
 # Add project root to path
 sys.path.append(os.getcwd())
 
-from dashboard_app.services.llm_service import llm_service
+from dotenv import load_dotenv
+load_dotenv()
+
+from dashboard_app.services.llm_service import GEMINI_MODEL, llm_service
 
 logging.basicConfig(level=logging.INFO)
 
 def test_gemini():
-    print("Testing Gemini 3.1 Flash Lite Preview...")
+    print(f"Testing {GEMINI_MODEL}...")
     context = {
         'portfolio': {
             'total_value': 1500,
@@ -29,13 +32,13 @@ def test_gemini():
     }
     
     try:
-        results = llm_service.generate_portfolio_insights(context, claude_model='gemini-3.1-flash-lite-preview')
+        results = llm_service.generate_portfolio_insights(context, claude_model=GEMINI_MODEL)
         gemini_result = results.get('gemini', {})
         
         if 'error' in gemini_result:
             print(f"FAILED: {gemini_result['error']}")
         else:
-            print("SUCCESS! Gemini 3.1 Flash Lite Preview responded.")
+            print(f"SUCCESS! {GEMINI_MODEL} responded.")
             print(f"Summary: {gemini_result.get('summary')}")
             print(f"Recommendations: {len(gemini_result.get('recommendations', []))}")
             

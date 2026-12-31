@@ -312,7 +312,7 @@ def api_export_portfolio():
             # Pass the default Gemini model
             ai_context_data['claude_model'] = GEMINI_MODEL
         else:
-            # Assume it's an explicit model name (e.g. gemini-3.1-pro-preview)
+            # Assume it's an explicit model name (e.g. gemini-4-neon)
             ai_context_data['claude_model'] = selected_model
         
         # 2. Get Actual Export Data (respecting user choice)
@@ -801,21 +801,22 @@ def export_da1():
 
 @app.route('/api/export/wealth', methods=['GET'])
 def export_wealth_statement():
-    """Generate and export Wealth Statement (IBKR only)"""
+    """Generate and export Swiss Wealth Statement (consolidated by default)"""
     try:
         exporter = get_swiss_tax_exporter()
         
         year = request.args.get('year', type=int, default=datetime.now().year - 1)
         format_type = request.args.get('format', 'txt')
+        include_manual = request.args.get('include_manual', 'true').strip().lower() not in ('false', '0', 'no')
         
-        # Get IBKR data only (no manual assets)
         portfolio_data = get_current_portfolio_data(include_manual=False)
         if portfolio_data is None:
             portfolio_data = {'positions': [], 'account': {}}
         positions = portfolio_data.get('positions', [])
         account_info = portfolio_data.get('account', {})
+        manual_assets = manual_asset_manager.get_all_assets() if include_manual else []
         
-        wealth_data = exporter.generate_wealth_statement(positions, [], account_info, year)
+        wealth_data = exporter.generate_wealth_statement(positions, manual_assets, account_info, year)
         
         if format_type == 'txt':
             report_text = exporter.format_wealth_statement_for_print(wealth_data)
@@ -825,15 +826,17 @@ def export_wealth_statement():
             rows = []
             for category, assets in wealth_data['assets'].items():
                 for asset in assets:
-                    asset['category'] = category
-                    rows.append(asset)
+                    row = dict(asset)
+                    row['category'] = category
+                    rows.append(row)
             
             df = pd.DataFrame(rows)
             csv_buffer = io.StringIO()
             df.to_csv(csv_buffer, index=False)
+            filename = f'Swiss_Wealth_Statement_{year}.csv' if include_manual else f'IBKR_Wealth_Statement_{year}.csv'
             return csv_buffer.getvalue(), 200, {
                 'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': f'attachment; filename=IBKR_Wealth_Statement_{year}.csv'
+                'Content-Disposition': f'attachment; filename={filename}'
             }
         else:
             return jsonify(wealth_data)
@@ -905,16 +908,16 @@ def export_performance():
             lines.append('=' * 80)
             summary = report.get('account_summary', {})
             lines.append(f"\nAccount: {summary.get('account_id', 'N/A')}")
-            lines.append(f"Total Value: ${summary.get('total_value', 0):,.2f}")
-            lines.append(f"Invested Capital: ${summary.get('invested_capital', 0):,.2f}")
-            lines.append(f"Unrealized P&L: ${summary.get('unrealized_pnl', 0):,.2f}")
+            lines.append(f"Total Value: CHF {summary.get('total_value', 0):,.2f}")
+            lines.append(f"Invested Capital: CHF {summary.get('invested_capital', 0):,.2f}")
+            lines.append(f"Unrealized P&L: CHF {summary.get('unrealized_pnl', 0):,.2f}")
             lines.append(f"Total Return: {summary.get('total_return_pct', 0):.2f}%")
             lines.append(f"Positions: {summary.get('positions_count', 0)}")
             lines.append('\n' + '-' * 80)
             lines.append('POSITIONS')
             lines.append('-' * 80)
             for pos in report.get('positions', []):
-                lines.append(f"  {pos['symbol']:>8s}  Value: ${pos['market_value']:>12,.2f}  P&L: ${pos['unrealized_pnl']:>10,.2f}  Return: {pos['return_pct']:>7.2f}%  Weight: {pos['portfolio_weight']:>5.1f}%")
+                lines.append(f"  {pos['symbol']:>8s}  Value: CHF {pos['market_value']:>12,.2f}  P&L: CHF {pos['unrealized_pnl']:>10,.2f}  Return: {pos['return_pct']:>7.2f}%  Weight: {pos['portfolio_weight']:>5.1f}%")
             lines.append('\n' + '=' * 80)
             stats = report.get('statistics', {})
             lines.append(f"Best Performer:    {stats.get('best_performer', 'N/A')}")
@@ -977,7 +980,7 @@ def api_chat():
         data = request.get_json() or {}
         message = data.get('message', '')
         history = data.get('history', [])
-        model = data.get('model', 'gemini-3.1-pro-preview')
+        model = data.get('model', GEMINI_MODEL)
         
         if not message:
             return jsonify({'error': 'No message provided'}), 400

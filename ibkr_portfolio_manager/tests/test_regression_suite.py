@@ -23,8 +23,13 @@ from dashboard_app.services.evaluation_pdf_export import EvaluationPDFExporter
 from dashboard_app.services.export_manager import PortfolioExportManager
 from dashboard_app.services.goals import get_goal_progress_data
 from dashboard_app.services.llm_service import (
+    CLAUDE_DEFAULT_MODEL,
+    CLAUDE_HAIKU_MODEL,
+    GEMINI_MODEL,
     AnthropicProvider,
     GeminiProvider,
+    MultiLLMService,
+    _anthropic_supports_temperature,
     _extract_json,
     _normalize_anthropic_messages,
 )
@@ -342,6 +347,95 @@ def test_position_chat_prompt_receives_real_holdings_and_roche_name():
     assert "CHF 2,500.00" in prompt
     assert "24.0%" in prompt
     assert "Roche Holding AG" in prompt
+
+
+def test_updated_llm_defaults_and_config_sync():
+    from config import LLM_CONFIG, get_config
+
+    assert LLM_CONFIG["gemini_model"] == "gemini-4-helium"
+    assert LLM_CONFIG["claude_default_model"] == "claude-sonnet-5-6"
+    assert LLM_CONFIG["claude_haiku_model"] == "claude-haiku-5-5"
+    assert get_config("llm") == LLM_CONFIG
+    assert GEMINI_MODEL == LLM_CONFIG["gemini_model"]
+    assert CLAUDE_DEFAULT_MODEL == LLM_CONFIG["claude_default_model"]
+    assert CLAUDE_HAIKU_MODEL == LLM_CONFIG["claude_haiku_model"]
+
+
+def test_anthropic_temperature_guard_for_claude_5_and_legacy():
+    for model in (
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-haiku-5-5",
+        "claude-fable-5-2",
+        "claude-opus-4-7",
+        "claude-opus-4-8",
+    ):
+        assert _anthropic_supports_temperature(model) is False
+    assert _anthropic_supports_temperature("claude-sonnet-4-6") is True
+
+    captured_calls = []
+
+    def fake_create(**kwargs):
+        captured_calls.append(kwargs)
+        return SimpleNamespace(content=[SimpleNamespace(text='{"summary": "ok"}')])
+
+    ap = AnthropicProvider()
+    ap.client = SimpleNamespace(messages=SimpleNamespace(create=fake_create))
+
+    portfolio = _sample_ibkr_portfolio()
+    ctx = ai_advisor.build_llm_context(portfolio, include_news=False)
+
+    # New Claude 5.x models must NOT send temperature
+    ap.generate_insights(ctx, model_name="claude-sonnet-5-6")
+    ap.generate_evaluation(ctx, model_name="claude-opus-5-6")
+    ap.generate_evaluation_chat(ctx, "hi", [], model_name="claude-sonnet-5-6")
+    ap.generate_position_chat(ctx, "ROP", portfolio["positions"][1], "hi", [], model_name="claude-opus-5-6")
+    for call in captured_calls:
+        assert "temperature" not in call
+
+    # Legacy Claude 4.6 should still pass temperature
+    captured_calls.clear()
+    ap.generate_insights(ctx, model_name="claude-sonnet-4-6")
+    ap.generate_evaluation(ctx, model_name="claude-sonnet-4-6")
+    ap.generate_evaluation_chat(ctx, "hi", [], model_name="claude-sonnet-4-6")
+    ap.generate_position_chat(ctx, "ROP", portfolio["positions"][1], "hi", [], model_name="claude-sonnet-4-6")
+    assert len(captured_calls) == 4
+    for call in captured_calls:
+        assert "temperature" in call
+
+
+def test_evaluation_and_chat_prompts_include_wallet_and_roche():
+    portfolio = _sample_ibkr_portfolio()
+    ctx = ai_advisor.build_llm_context(portfolio, include_news=False)
+    gp = GeminiProvider()
+    gp.client = None
+
+    eval_prompt = gp._build_evaluation_prompt(ctx, ctx["goals"])
+    chat_prompt = gp._build_chat_system_prompt(ctx)
+
+    for prompt in (eval_prompt, chat_prompt):
+        assert "WHOLE-WALLET & EXECUTION CONSTRAINTS" in prompt
+        assert "Roche Holding AG" in prompt
+
+
+def test_multi_llm_service_routes_new_models():
+    service = MultiLLMService()
+    service.gemini = MagicMock()
+    service.anthropic = MagicMock()
+    service.gemini.generate_insights.return_value = {"summary": "gemini-ok"}
+    service.anthropic.generate_insights.return_value = {"summary": "claude-ok"}
+
+    ctx = {"portfolio": {}, "news": [], "goals": {}}
+
+    gem_res = service.generate_portfolio_insights(ctx, claude_model="gemini-4-neon")
+    service.gemini.generate_insights.assert_called_once_with(ctx, model_name="gemini-4-neon")
+    assert gem_res["gemini"]["summary"] == "gemini-ok"
+    assert gem_res["claude"]["is_fallback"] is True
+
+    cla_res = service.generate_portfolio_insights(ctx, claude_model="claude-sonnet-5-6")
+    service.anthropic.generate_insights.assert_called_once_with(ctx, model_name="claude-sonnet-5-6")
+    assert cla_res["claude"]["summary"] == "claude-ok"
+    assert cla_res["gemini"]["is_fallback"] is True
 
 
 # ── swiss_tax_export.py, export_manager.py, evaluation_pdf_export.py ──────────

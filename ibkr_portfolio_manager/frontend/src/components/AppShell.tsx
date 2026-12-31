@@ -181,7 +181,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       >
         <Box
           component="img"
-          src="/static/img/app_logo.svg"
+          src="/static/img/app_logo.svg?v=2"
           alt="Antigravity Logo"
           sx={{
             width: isRail ? 36 : 42,

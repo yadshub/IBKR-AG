@@ -376,6 +376,7 @@ class SwissTaxExporter:
             f"\nTax Year: {da1_data['tax_year']}",
             f"Report Date: {da1_data['report_date']}",
             f"Account Holder: {da1_data['account_holder']}",
+            f"Flex Tax XML Imported: {'Yes' if da1_data.get('flex_data_imported') else 'No'}",
             "\n" + "-" * 80,
             "FOREIGN SECURITIES HOLDINGS (DA-1 ELIGIBLE)",
             "-" * 80,
@@ -392,6 +393,10 @@ class SwissTaxExporter:
                 lines.append(f"   Value: {ccy} {pos['value_original']:,.2f} / CHF {pos['value_chf']:,.2f}")
                 lines.append(f"   Cost Basis: {ccy} {pos['cost_basis_original']:,.2f} / CHF {pos['cost_basis_chf']:,.2f}")
                 lines.append(f"   Unrealized Gain/Loss: {ccy} {pos['unrealized_gain_original']:,.2f} / CHF {pos['unrealized_gain_chf']:,.2f}")
+                if pos.get("dividends_chf") is not None or pos.get("withholding_tax_chf") is not None:
+                    lines.append(
+                        f"   Dividends: CHF {(pos.get('dividends_chf') or 0.0):,.2f}   Withholding Tax: CHF {(pos.get('withholding_tax_chf') or 0.0):,.2f}"
+                    )
 
         excluded = da1_data.get("domestic_positions_excluded", [])
         if excluded:
@@ -405,6 +410,13 @@ class SwissTaxExporter:
         lines.extend([
             "\n" + "=" * 80,
             f"Total Foreign Securities (DA-1): CHF {da1_data['totals']['total_securities_value_chf']:,.2f}",
+        ])
+        if da1_data.get("flex_data_imported"):
+            lines.extend([
+                f"Total Foreign Dividends (DA-1): CHF {(da1_data['totals'].get('total_dividends_chf') or 0.0):,.2f}",
+                f"Total Foreign Withholding Tax (DA-1): CHF {(da1_data['totals'].get('total_withholding_tax_chf') or 0.0):,.2f}",
+            ])
+        lines.extend([
             "=" * 80,
             "NOTE: Draft only. Use official ESTV year-end FX rates and import IBKR dividend",
             "and withholding statements before filing.",
@@ -481,37 +493,45 @@ class SwissTaxExporter:
         statement_data["summary"]["total_bank_chf"] += ibkr_cash_chf
 
         # 3. Manual Assets
+        pillar_3a_exempt_chf = 0.0
         for asset in manual_assets or []:
             currency = str(asset.get("currency") or "CHF").upper()
             balance = float(asset.get("balance") or 0.0)
             value_chf = to_chf(balance, currency)
+            category = str(asset.get("category") or "other").lower()
+            purpose = str(asset.get("purpose") or "").lower()
+            is_pillar_3a = category == "pension_pillar_3a" or purpose == "pillar_3a"
+            if is_pillar_3a:
+                pillar_3a_exempt_chf += value_chf
             entry = {
                 "description": f"{asset.get('institution', '')} - {asset.get('name', '')}",
                 "value_original": round(balance, 2),
                 "currency": currency,
                 "value_chf": round(value_chf, 2),
-                "type": asset.get("category", "Other"),
+                "type": "Pillar 3a (Wealth-Tax Exempt)" if is_pillar_3a else asset.get("category", "Other"),
             }
-            category = str(asset.get("category") or "other").lower()
             if category in ("cash", "bank"):
                 statement_data["assets"]["bank_accounts"].append(entry)
                 statement_data["summary"]["total_bank_chf"] += value_chf
             elif category in ("real_estate", "property"):
                 statement_data["assets"]["real_estate"].append(entry)
                 statement_data["summary"]["total_real_estate_chf"] += value_chf
-            elif category == "securities":
+            elif category in ("securities", "investment"):
                 statement_data["assets"]["securities"].append(entry)
                 statement_data["summary"]["total_securities_chf"] += value_chf
             else:
                 statement_data["assets"]["other"].append(entry)
                 statement_data["summary"]["total_other_chf"] += value_chf
 
-        statement_data["summary"]["total_net_wealth_chf"] = (
+        total_net_wealth_chf = (
             statement_data["summary"]["total_securities_chf"]
             + statement_data["summary"]["total_bank_chf"]
             + statement_data["summary"]["total_real_estate_chf"]
             + statement_data["summary"]["total_other_chf"]
         )
+        statement_data["summary"]["total_net_wealth_chf"] = total_net_wealth_chf
+        statement_data["summary"]["pillar_3a_exempt_chf"] = pillar_3a_exempt_chf
+        statement_data["summary"]["taxable_net_wealth_chf"] = max(0.0, total_net_wealth_chf - pillar_3a_exempt_chf)
         for key in statement_data["summary"]:
             statement_data["summary"][key] = round(statement_data["summary"][key], 2)
 
@@ -586,8 +606,41 @@ class SwissTaxExporter:
         lines.extend([
             "=" * 80,
             f"TOTAL NET WEALTH (Worldwide):{' ' * 21} CHF {data['summary']['total_net_wealth_chf']:>15,.2f}",
-            "=" * 80,
         ])
+        pillar_3a_exempt = float(data["summary"].get("pillar_3a_exempt_chf") or 0.0)
+        if pillar_3a_exempt > 0:
+            lines.append(
+                f"Less Pillar 3a (Wealth-Tax Exempt):{' ' * 15} CHF {pillar_3a_exempt:>15,.2f}"
+            )
+            lines.append(
+                f"Taxable Net Wealth (excl. Pillar 3a):{' ' * 13} CHF {data['summary'].get('taxable_net_wealth_chf', data['summary']['total_net_wealth_chf'] - pillar_3a_exempt):>15,.2f}"
+            )
+        lines.append("=" * 80)
+
+        zh = data.get("zh_ordinary_tax_summary")
+        if isinstance(zh, dict) and zh:
+            lines.extend([
+                "",
+                "E. ZURICH ORDINARY TAX SUMMARY",
+                "-" * 80,
+                f"Pillar 3a Deduction:{' ' * 30} CHF {zh.get('pillar_3a_deduction_chf', 0.0):>15,.2f} / CHF {zh.get('pillar_3a_max_limit_chf', 0.0):,.2f}",
+            ])
+            for provider, amt in (zh.get("pillar_3a_by_provider") or {}).items():
+                lines.append(f"  - {provider:<46} CHF {float(amt or 0.0):>15,.2f}")
+            lines.append(
+                f"Estimated ZH Tax Savings:{' ' * 25} CHF {zh.get('estimated_3a_tax_savings_chf', 0.0):>15,.2f}"
+            )
+            flex_imported = bool(zh.get("flex_data_imported"))
+            lines.append(f"Flex Tax XML Imported: {'Yes' if flex_imported else 'No'}")
+            if flex_imported:
+                lines.append(
+                    f"Swiss Verrechnungssteuer Reclaimable (35%):{' ' * 7} CHF {float(zh.get('swiss_verrechnungssteuer_reclaimable_chf') or 0.0):>15,.2f}"
+                )
+                lines.append(
+                    f"DA-1 Foreign Withholding Credit:{' ' * 18} CHF {float(zh.get('da1_foreign_withholding_credit_chf') or 0.0):>15,.2f}"
+                )
+            lines.append("=" * 80)
+
         return "\n".join(lines)
 
 

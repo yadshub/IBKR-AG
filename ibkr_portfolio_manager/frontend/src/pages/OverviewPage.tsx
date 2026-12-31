@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Card,
@@ -35,9 +35,10 @@ import {
   YAxis,
 } from 'recharts';
 import { usePortfolioStore } from '../store/usePortfolioStore';
+import { api } from '../services/api';
 import { socketActions } from '../services/socket';
 import { formatChf, formatSignedMoney } from '../utils/format';
-import { EMPTY_POSITIONS } from '../types/portfolio';
+import { EMPTY_POSITIONS, type WholeWalletSnapshot } from '../types/portfolio';
 
 type RangeKey = '3M' | '6M' | '1Y' | 'ALL';
 
@@ -51,6 +52,22 @@ export const OverviewPage: React.FC = () => {
 
   const [interval, setIntervalMode] = useState<'daily' | 'monthly'>('monthly');
   const [range, setRange] = useState<RangeKey>('ALL');
+  const [wallet, setWallet] = useState<WholeWalletSnapshot | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getWealthOverview()
+      .then((res) => {
+        if (active && res.success && res.data) setWallet(res.data);
+      })
+      .catch(() => {
+        // Keep fallback IBKR + manual total when wealth overview is unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [portfolioData]);
 
   const account = portfolioData?.account;
   const positions = portfolioData?.positions ?? EMPTY_POSITIONS;
@@ -60,7 +77,7 @@ export const OverviewPage: React.FC = () => {
       ? Number(account.ibkr_total_value)
       : Number(account?.total_value ?? 0);
   const manualValue = Number(portfolioData?.manual_assets?.total_value_chf ?? 0);
-  const netWorth = ibkrValue + manualValue;
+  const netWorth = wallet?.totals?.total_net_worth_chf ?? ibkrValue + manualValue;
   const investedValue = positions.reduce(
     (sum, p) => sum + Number(p['Average Cost'] || 0) * Number(p.Position || 0),
     0,
@@ -149,6 +166,30 @@ export const OverviewPage: React.FC = () => {
               >
                 {formatChf(netWorth)}
               </Typography>
+              {wallet?.totals && (
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+                  <Chip
+                    size="small"
+                    label={`Investable: ${formatChf(wallet.totals.investable_wealth_chf)}`}
+                    className="tabular-nums"
+                    sx={{
+                      bgcolor: 'rgba(255, 255, 255, 0.16)',
+                      color: theme.palette.m3.onPrimaryContainer,
+                      fontWeight: 600,
+                    }}
+                  />
+                  <Chip
+                    size="small"
+                    label={`Ring-Fenced: ${formatChf(wallet.totals.ring_fenced_chf)}`}
+                    className="tabular-nums"
+                    sx={{
+                      bgcolor: 'rgba(255, 255, 255, 0.12)',
+                      color: theme.palette.m3.onPrimaryContainer,
+                      fontWeight: 600,
+                    }}
+                  />
+                </Box>
+              )}
               {lastUpdatedAt && (
                 <Typography variant="caption" sx={{ opacity: 0.72, display: 'block', mt: 0.5 }}>
                   Last updated {lastUpdatedAt}

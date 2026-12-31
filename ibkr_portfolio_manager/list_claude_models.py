@@ -2,8 +2,12 @@ import os
 import sys
 from anthropic import Anthropic
 
+from dotenv import load_dotenv
+
 sys.path.append(os.getcwd())
 from config import LLM_CONFIG, DASHBOARD_CONFIG
+
+load_dotenv()
 
 def list_claude_models():
     api_key = os.environ.get(LLM_CONFIG.get('anthropic_api_key_env', 'ANTHROPIC_API_KEY'))

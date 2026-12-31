@@ -27,9 +27,15 @@ from .wealth_profile import get_wealth_profile_manager
 logger = logging.getLogger(__name__)
 
 # --- Constants (from Configuration) ---
-GEMINI_MODEL = LLM_CONFIG.get("gemini_model", "gemini-3.1-flash-lite-preview")
-CLAUDE_DEFAULT_MODEL = LLM_CONFIG.get("claude_default_model", "claude-sonnet-4-6")
-CLAUDE_HAIKU_MODEL = LLM_CONFIG.get("claude_haiku_model", "claude-haiku-4-6")
+GEMINI_MODEL = LLM_CONFIG.get("gemini_model", "gemini-4-helium")
+CLAUDE_DEFAULT_MODEL = LLM_CONFIG.get("claude_default_model", "claude-sonnet-5-6")
+CLAUDE_HAIKU_MODEL = LLM_CONFIG.get("claude_haiku_model", "claude-haiku-5-5")
+
+
+def _anthropic_supports_temperature(model_name: str) -> bool:
+    """Anthropic rejects temperature on Opus 4.7+ and Claude 5.x models."""
+    lowered = (model_name or "").lower()
+    return any(tag in lowered for tag in ("claude-3", "-4-5", "-4-6"))
 
 
 def _extract_json(raw_content: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -307,6 +313,7 @@ OUTPUT (JSON ONLY - NO MARKDOWN)
     def _build_evaluation_prompt(self, context: Dict[str, Any], goals: Dict[str, Any]) -> str:
         ctx = self._calculate_prompt_context(context)
         market_news = self._format_market_news(context.get("news", []))
+        wallet_section = _format_whole_wallet_section(context)
 
         prompt = f"""You are an expert Swiss Wealth Manager performing a deep, comprehensive portfolio evaluation.
 Provide qualitative and quantitative analysis aligned with Swiss wealth management principles.
@@ -366,6 +373,7 @@ OUTPUT FORMAT (JSON ONLY)
     def _build_chat_system_prompt(self, context: Dict[str, Any]) -> str:
         ctx = self._calculate_prompt_context(context)
         market_news = self._format_market_news(context.get("news", []))
+        wallet_section = _format_whole_wallet_section(context)
 
         return f"""You are an expert Swiss Wealth Manager providing follow-up advice after a portfolio evaluation.
 Answer clearly, concisely, and accurately based on the holdings below and Swiss wealth principles.
@@ -823,7 +831,7 @@ class AnthropicProvider(BaseLLMProvider):
                 "system": "You are a JSON-speaking financial assistant. Respond with ONLY a valid JSON object.",
                 "messages": [{"role": "user", "content": prompt}],
             }
-            if "opus-4-7" not in target_model:
+            if _anthropic_supports_temperature(target_model):
                 kwargs["temperature"] = 0.1
 
             message = self.client.messages.create(**kwargs)
@@ -850,7 +858,7 @@ class AnthropicProvider(BaseLLMProvider):
                 "system": "You are a JSON-speaking financial assistant. Respond with ONLY a valid JSON object.",
                 "messages": [{"role": "user", "content": prompt}],
             }
-            if "opus-4-7" not in target_model:
+            if _anthropic_supports_temperature(target_model):
                 kwargs["temperature"] = 0.2
 
             message = self.client.messages.create(**kwargs)
@@ -889,7 +897,7 @@ class AnthropicProvider(BaseLLMProvider):
                 "system": system_prompt,
                 "messages": messages_array,
             }
-            if "opus-4-7" not in target_model:
+            if _anthropic_supports_temperature(target_model):
                 kwargs["temperature"] = 0.3
 
             api_message = self.client.messages.create(**kwargs)
@@ -918,7 +926,7 @@ class AnthropicProvider(BaseLLMProvider):
                 "system": system_prompt,
                 "messages": messages_array,
             }
-            if "opus-4-7" not in target_model:
+            if _anthropic_supports_temperature(target_model):
                 kwargs["temperature"] = 0.3
 
             api_message = self.client.messages.create(**kwargs)

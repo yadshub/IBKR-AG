@@ -136,7 +136,7 @@ export const ExportDialog: React.FC = () => {
         if (exportType === 'da1') {
           url = `/api/export/da1?year=${taxYear}&format=${taxFormat}`;
         } else if (exportType === 'wealth') {
-          url = `/api/export/wealth?year=${taxYear}&format=${taxFormat}`;
+          url = `/api/export/wealth?year=${taxYear}&format=${taxFormat}&include_manual=${includeManual}`;
         } else if (exportType === 'performance') {
           url = `/api/export/performance?period=${encodeURIComponent(perfPeriod)}&format=${taxFormat === 'csv' ? 'json' : taxFormat}`;
         } else {
@@ -174,7 +174,7 @@ export const ExportDialog: React.FC = () => {
           >
             <MenuItem value="portfolio">Portfolio Data (JSON / CSV / Excel + AI)</MenuItem>
             <MenuItem value="da1">Swiss DA-1 Tax Form (Draft)</MenuItem>
-            <MenuItem value="wealth">Swiss Wealth Statement (IBKR)</MenuItem>
+            <MenuItem value="wealth">Swiss Wealth Statement (Consolidated)</MenuItem>
             <MenuItem value="performance">Performance Report</MenuItem>
             <MenuItem value="goals">Financial Goals Progress</MenuItem>
           </Select>
@@ -260,38 +260,46 @@ export const ExportDialog: React.FC = () => {
             </Box>
           </Box>
         ) : (
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-            {(exportType === 'da1' || exportType === 'wealth') && (
-              <TextField
-                size="small"
-                type="number"
-                label="Tax Year"
-                value={taxYear}
-                onChange={(e) => setTaxYear(Number(e.target.value))}
-              />
-            )}
-            {exportType === 'performance' && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+              {(exportType === 'da1' || exportType === 'wealth') && (
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Tax Year"
+                  value={taxYear}
+                  onChange={(e) => setTaxYear(Number(e.target.value))}
+                />
+              )}
+              {exportType === 'performance' && (
+                <FormControl size="small">
+                  <InputLabel>Period</InputLabel>
+                  <Select label="Period" value={perfPeriod} onChange={(e) => setPerfPeriod(String(e.target.value))}>
+                    <MenuItem value="YTD">YTD</MenuItem>
+                    <MenuItem value="1Y">1 Year</MenuItem>
+                    <MenuItem value="ALL">All Time</MenuItem>
+                  </Select>
+                </FormControl>
+              )}
               <FormControl size="small">
-                <InputLabel>Period</InputLabel>
-                <Select label="Period" value={perfPeriod} onChange={(e) => setPerfPeriod(String(e.target.value))}>
-                  <MenuItem value="YTD">YTD</MenuItem>
-                  <MenuItem value="1Y">1 Year</MenuItem>
-                  <MenuItem value="ALL">All Time</MenuItem>
+                <InputLabel>Output Format</InputLabel>
+                <Select
+                  label="Output Format"
+                  value={taxFormat}
+                  onChange={(e) => setTaxFormat(e.target.value as 'txt' | 'csv' | 'json')}
+                >
+                  <MenuItem value="txt">Printable Text (.txt)</MenuItem>
+                  {(exportType === 'da1' || exportType === 'wealth') && <MenuItem value="csv">Spreadsheet (.csv)</MenuItem>}
+                  <MenuItem value="json">Structured JSON</MenuItem>
                 </Select>
               </FormControl>
+            </Box>
+            {exportType === 'wealth' && (
+              <FormControlLabel
+                control={<Checkbox checked={includeManual} onChange={(e) => setIncludeManual(e.target.checked)} />}
+                label="Include manual assets (UBS, VIAC, India)"
+              />
             )}
-            <FormControl size="small">
-              <InputLabel>Output Format</InputLabel>
-              <Select
-                label="Output Format"
-                value={taxFormat}
-                onChange={(e) => setTaxFormat(e.target.value as 'txt' | 'csv' | 'json')}
-              >
-                <MenuItem value="txt">Printable Text (.txt)</MenuItem>
-                {(exportType === 'da1' || exportType === 'wealth') && <MenuItem value="csv">Spreadsheet (.csv)</MenuItem>}
-                <MenuItem value="json">Structured JSON</MenuItem>
-              </Select>
-            </FormControl>
           </Box>
         )}
 

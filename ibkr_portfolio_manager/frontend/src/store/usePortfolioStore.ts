@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  AI_MODELS,
   DEFAULT_AI_MODEL,
   type AiInsightsResponse,
   type ChatMessage,
@@ -14,6 +15,8 @@ import {
 const savedTheme = typeof window !== 'undefined' ? localStorage.getItem('theme') : null;
 const initialTheme: 'light' | 'dark' = savedTheme === 'light' ? 'light' : 'dark';
 const savedModel = typeof window !== 'undefined' ? localStorage.getItem('aiModel') : null;
+const initialModel =
+  savedModel && AI_MODELS.some((m) => m.value === savedModel) ? savedModel : DEFAULT_AI_MODEL;
 
 interface PortfolioStoreState {
   themeMode: 'light' | 'dark';
@@ -75,7 +78,7 @@ interface PortfolioStoreState {
 
 export const usePortfolioStore = create<PortfolioStoreState>((set) => ({
   themeMode: initialTheme,
-  selectedAiModel: savedModel || DEFAULT_AI_MODEL,
+  selectedAiModel: initialModel,
   socketConnected: false,
   connectionStatus: { connected: false },
   portfolioData: null,

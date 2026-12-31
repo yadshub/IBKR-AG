@@ -136,6 +136,15 @@ EXPORT_CONFIG = {
    'retention_days': 90  # Days to keep exports
 }
 
+# LLM Configuration
+LLM_CONFIG = {
+    'gemini_model': 'gemini-4-helium',  # Default: fast, efficient Gemini 4 model (free tier available)
+    'claude_default_model': 'claude-sonnet-5-6',
+    'claude_haiku_model': 'claude-haiku-5-5',
+    'google_api_key_env': 'GOOGLE_API_KEY',
+    'anthropic_api_key_env': 'ANTHROPIC_API_KEY',
+}
+
 # Security Settings
 SECURITY_CONFIG = {
    'enable_authentication': False,  # Set to True for multi-user
@@ -177,6 +186,7 @@ def get_config(section: str = None) -> Dict[str, Any]:
        'logging': LOGGING_CONFIG,
        'alerts': ALERT_CONFIG,
        'export': EXPORT_CONFIG,
+       'llm': LLM_CONFIG,
        'security': SECURITY_CONFIG,
        'performance': PERFORMANCE_CONFIG
    }

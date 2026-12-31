@@ -96,6 +96,29 @@ LOOKTHROUGH_PROFILES: Dict[str, Dict[str, Dict[str, float]]] = {
     "real_estate": {"asset_classes": {"Real Estate": 1.0}},
 }
 
+# Approximate look-through profiles for broad global equity ETFs held in IBKR
+_FTSE_ALL_WORLD_LOOKTHROUGH: Dict[str, Dict[str, float]] = {
+    "currencies": {"USD": 0.62, "EUR": 0.12, "JPY": 0.06, "GBP": 0.04, "CHF": 0.025, "Other": 0.135},
+    "sectors": {
+        "Technology": 0.25,
+        "Financials": 0.16,
+        "Industrials": 0.11,
+        "Consumer Discretionary": 0.11,
+        "Healthcare": 0.10,
+        "Communication Services": 0.08,
+        "Consumer Staples": 0.06,
+        "Energy": 0.04,
+        "Other": 0.09,
+    },
+    "regions": {"North America": 0.65, "Europe": 0.15, "Asia": 0.15, "Switzerland": 0.025, "Other": 0.025},
+}
+
+GLOBAL_ETF_LOOKTHROUGH: Dict[str, Dict[str, Dict[str, float]]] = {
+    "VWRA": _FTSE_ALL_WORLD_LOOKTHROUGH,
+    "VWRL": _FTSE_ALL_WORLD_LOOKTHROUGH,
+    "VT": _FTSE_ALL_WORLD_LOOKTHROUGH,
+}
+
 # Canonical company name map so alias tickers (ROG / ROP) never double-count
 CANONICAL_COMPANY_NAME: Dict[str, str] = {
     "ROP": "Roche Holding AG",
@@ -345,6 +368,17 @@ SECURITY_MASTER: Dict[str, Dict[str, Any]] = {
     },
     "VWRL": {
         "name": "Vanguard FTSE All-World UCITS ETF",
+        "sector": "Global Equity ETF",
+        "asset_class": "etf",
+        "currency": "CHF",
+        "exchange": "EBS",
+        "primary_exchange": "EBS",
+        "sec_type": "STK",
+        "is_swiss": False,
+        "country": "IE",
+    },
+    "VWRA": {
+        "name": "Vanguard FTSE All-World UCITS ETF (Acc)",
         "sector": "Global Equity ETF",
         "asset_class": "etf",
         "currency": "CHF",

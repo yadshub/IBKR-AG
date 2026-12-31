@@ -273,7 +273,7 @@ let isConnected = false;
 let ibkrConnected = false;
 let performanceChart = null;
 let currentAlertsTab = 'all';
-let currentClaudeModel = 'claude-sonnet-4-6'; // Default Claude model
+let currentClaudeModel = 'claude-sonnet-5-6'; // Default Claude model
 let alertsData = {};
 
 // Action Items State
@@ -1837,14 +1837,15 @@ function showExportModal() {
                                     <div class="form-group">
                                         <label for="export-ai-model"><strong>AI Model for Insights:</strong></label>
                                         <select id="export-ai-model" class="form-control" style="border-left: 3px solid #6366f1;">
-                                            <option value="gemini-3.1-flash-lite-preview" selected>Gemini 3.1 Flash Lite ✓</option>
-                                            <option value="gemini-3-flash-preview">Gemini 3.0 Flash</option>
-                                            <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                                            <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
-                                            <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (Paid)</option>
-                                            <option value="claude-sonnet-4-6">Claude Sonnet 4.6 (Smart)</option>
-                                            <option value="claude-opus-4-7">Claude Opus 4.7 (Power)</option>
-                                            <option value="claude-haiku-4-6">Claude Haiku 4.6 (Fast)</option>
+                                            <option value="gemini-4-helium" selected>Gemini 4 Helium ✓</option>
+                                            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
+                                            <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                                            <option value="gemini-4-neon">Gemini 4 Neon (Smart)</option>
+                                            <option value="gemini-4-carbon">Gemini 4 Carbon (Power)</option>
+                                            <option value="claude-sonnet-5-6">Claude Sonnet 5.6 (Smart)</option>
+                                            <option value="claude-opus-5-6">Claude Opus 5.6 (Power)</option>
+                                            <option value="claude-haiku-5-5">Claude Haiku 5.5 (Fast)</option>
+                                            <option value="claude-fable-5-2">Claude Fable 5.2 (Deep)</option>
                                         </select>
                                         <small style="color: #666; font-size: 0.85em; display: block; margin-top: 4px;">
                                             <i class="fas fa-robot"></i> Select which AI generates the investment recommendations.
@@ -4158,7 +4159,7 @@ function setupAiAnalysis() {
 
             // Emit Request
             const modelSelector = document.getElementById('ai-model-selector');
-            const selectedModel = modelSelector ? modelSelector.value : 'gemini-3.1-pro-preview';
+            const selectedModel = modelSelector ? modelSelector.value : 'gemini-4-helium';
 
             console.log(`🤖 Emitting request_investment_recommendations (Model: ${selectedModel})`);
             socket.emit('request_investment_recommendations', { claude_model: selectedModel });
@@ -4317,7 +4318,7 @@ function setupPortfolioEvaluation() {
 
             // Emit Request
             const modelSelector = document.getElementById('eval-ai-model-selector');
-            const selectedModel = modelSelector ? modelSelector.value : 'gemini-3.1-pro-preview';
+            const selectedModel = modelSelector ? modelSelector.value : 'gemini-4-helium';
 
             console.log(`🤖 Emitting request_portfolio_evaluation (Model: ${selectedModel})`);
             socket.emit('request_portfolio_evaluation', { claude_model: selectedModel });
@@ -4434,7 +4435,7 @@ window.sendEvaluationChat = function() {
     
     // Emit
     const modelSelector = document.getElementById('eval-ai-model-selector');
-    const selectedModel = modelSelector ? modelSelector.value : 'gemini-3.1-pro-preview';
+    const selectedModel = modelSelector ? modelSelector.value : 'gemini-4-helium';
     
     socket.emit('request_evaluation_chat', {
         message: message,
@@ -5113,7 +5114,7 @@ window.sendPositionChat = function() {
 
     // Emit
     const modelSelector = document.getElementById('pos-chat-model-selector');
-    const selectedModel = modelSelector ? modelSelector.value : 'gemini-3.1-pro-preview';
+    const selectedModel = modelSelector ? modelSelector.value : 'gemini-4-helium';
 
     socket.emit('request_position_chat', {
         message: message,

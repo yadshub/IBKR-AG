@@ -17,6 +17,7 @@ from .portfolio_schema import (
     CANONICAL_COMPANY_NAME,
     CHSPI_LOOKTHROUGH_SECTORS,
     CHSPI_LOOKTHROUGH_TOP_WEIGHTS,
+    GLOBAL_ETF_LOOKTHROUGH,
     LOOKTHROUGH_PROFILES,
     convert_to_chf,
     normalize_portfolio_data,
@@ -85,6 +86,16 @@ def get_whole_wallet_snapshot(
         if mv <= 0:
             continue
         sym = pos["symbol"].upper()
+
+        if sym in GLOBAL_ETF_LOOKTHROUGH:
+            lt_etf = GLOBAL_ETF_LOOKTHROUGH[sym]
+            _add_weighted(asset_class_totals, "Equities", mv)
+            for lccy, w in lt_etf.get("currencies", {}).items():
+                _add_weighted(currency_totals, lccy, mv * w)
+            for sec_name, w in lt_etf.get("sectors", {}).items():
+                _add_weighted(sector_totals, sec_name, mv * w)
+            continue
+
         _add_weighted(currency_totals, pos["currency"], mv)
 
         if pos["asset_class"] == "commodity" or sym == "ZGLD":

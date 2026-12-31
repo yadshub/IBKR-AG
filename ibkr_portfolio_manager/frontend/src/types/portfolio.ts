@@ -6,17 +6,18 @@ export interface AiModelOption {
 }
 
 export const AI_MODELS: AiModelOption[] = [
-  { value: 'gemini-3.1-flash-lite-preview', label: 'Gemini 3.1 Flash Lite', provider: 'Gemini', badge: 'Default' },
-  { value: 'gemini-3-flash-preview', label: 'Gemini 3.0 Flash', provider: 'Gemini' },
-  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', provider: 'Gemini' },
-  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'Gemini' },
-  { value: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', provider: 'Gemini', badge: 'Paid' },
-  { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'Claude', badge: 'Smart' },
-  { value: 'claude-opus-4-7', label: 'Claude Opus 4.7', provider: 'Claude', badge: 'Power' },
-  { value: 'claude-haiku-4-6', label: 'Claude Haiku 4.6', provider: 'Claude', badge: 'Fast' },
+  { value: 'gemini-4-helium', label: 'Gemini 4 Helium', provider: 'Gemini', badge: 'Default' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', provider: 'Gemini', badge: 'Lite' },
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', provider: 'Gemini' },
+  { value: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'Gemini', badge: 'Smart' },
+  { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'Gemini', badge: 'Power' },
+  { value: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', provider: 'Claude', badge: 'Smart' },
+  { value: 'claude-opus-5-6', label: 'Claude Opus 5.6', provider: 'Claude', badge: 'Power' },
+  { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', provider: 'Claude', badge: 'Fast' },
+  { value: 'claude-fable-5-2', label: 'Claude Fable 5.2', provider: 'Claude', badge: 'Deep' },
 ];
 
-export const DEFAULT_AI_MODEL = 'gemini-3.1-flash-lite-preview';
+export const DEFAULT_AI_MODEL = 'gemini-4-helium';
 
 export interface ConnectionStatus {
   connected: boolean;

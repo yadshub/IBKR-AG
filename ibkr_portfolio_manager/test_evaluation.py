@@ -5,12 +5,15 @@ import logging
 
 sys.path.append(os.getcwd())
 
-from dashboard_app.services.llm_service import llm_service
+from dotenv import load_dotenv
+load_dotenv()
+
+from dashboard_app.services.llm_service import GEMINI_MODEL, llm_service
 
 logging.basicConfig(level=logging.INFO)
 
 def test_evaluation():
-    print("Testing AI Evaluation with Gemini 3.1 Flash Lite Preview...")
+    print(f"Testing AI Evaluation with {GEMINI_MODEL}...")
     context = {
         'portfolio': {
             'total_value': 1500,
@@ -27,7 +30,7 @@ def test_evaluation():
     }
     
     try:
-        results = llm_service.generate_portfolio_evaluation(context, claude_model='gemini-3.1-flash-lite-preview')
+        results = llm_service.generate_portfolio_evaluation(context, claude_model=GEMINI_MODEL)
         gemini_result = results.get('gemini', {})
         
         if 'error' in gemini_result:

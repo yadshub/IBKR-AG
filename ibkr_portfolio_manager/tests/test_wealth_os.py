@@ -8,8 +8,10 @@ import pytest
 from dashboard_app import app
 from dashboard_app import routes as app_routes
 from dashboard_app.services import ai_advisor, swiss_tax_export as tax_mod
+from dashboard_app.services.goals import get_goal_progress_data
 from dashboard_app.services.llm_service import GeminiProvider
 from dashboard_app.services.manual_assets import ManualAssetManager
+from dashboard_app.services.portfolio_schema import get_security_info
 from dashboard_app.services.scenarios import stress_test_portfolio
 from dashboard_app.services.swiss_tax_export import SwissTaxExporter
 from dashboard_app.services.wealth_profile import WealthProfileManager
@@ -180,3 +182,113 @@ def test_wealth_os_flask_endpoints(tmp_path, monkeypatch):
     up = client.post("/api/export/tax-flex-import?year=2026", data={"file": (io.BytesIO(xml_bytes), "flex.xml")}, content_type="multipart/form-data")
     assert up.status_code == 200
     assert up.get_json()["imported"]["isin_by_symbol"]["AAPL"] == "US0378331005"
+
+
+def test_vwra_security_master_and_global_lookthrough(tmp_path):
+    meta = get_security_info("VWRA", "CHF")
+    assert meta["is_swiss"] is False
+    assert meta["country"] == "IE"
+    assert meta["asset_class"] == "etf"
+
+    prof = WealthProfileManager(profile_file=tmp_path / "wp.json").get_profile()
+    vwra_only = {
+        "account": {"account_id": "DU1", "total_value": 10000.0, "total_cash": 0.0, "unrealized_pnl": 0.0, "currency": "CHF"},
+        "positions": [
+            {"Symbol": "VWRA", "Position": 100, "Market Price": 100.0, "Market Value": 10000.0, "Unrealized PnL": 0.0, "Average Cost": 100.0, "Currency": "CHF"},
+        ],
+    }
+    wallet = get_whole_wallet_snapshot(vwra_only, manual_assets=[], profile=prof)
+    assert wallet["currency_exposure_pct"]["USD"] > 50.0
+    assert wallet["currency_exposure_pct"]["CHF"] < 10.0
+    assert wallet["lookthrough_companies"] == []
+
+
+def test_tax_print_formatters_include_flex_and_zh_summary(tmp_path, monkeypatch):
+    monkeypatch.setattr(tax_mod, "DATA_DIR", tmp_path)
+    exporter = SwissTaxExporter(export_dir=tmp_path)
+    xml = """<FlexQueryResponse>
+        <FlexStatements>
+            <FlexStatement>
+                <OpenPositions>
+                    <OpenPosition symbol="AAPL" isin="US0378331005" currency="USD" />
+                    <OpenPosition symbol="CHSPI" isin="CH0237935652" currency="CHF" />
+                </OpenPositions>
+                <CashTransactions>
+                    <CashTransaction type="Dividends" symbol="AAPL" currency="USD" amount="100.0" dateTime="20260510" />
+                    <CashTransaction type="Withholding Tax" symbol="AAPL" currency="USD" amount="-15.0" dateTime="20260510" />
+                    <CashTransaction type="Withholding Tax" symbol="CHSPI" currency="CHF" amount="-35.0" dateTime="20260410" />
+                </CashTransactions>
+            </FlexStatement>
+        </FlexStatements>
+    </FlexQueryResponse>"""
+    exporter.import_flex_tax_xml(xml, year=2026)
+
+    da1 = exporter.generate_da1_report(
+        [{"Symbol": "AAPL", "Position": 5, "Market Price": 200, "Market Value": 1000, "Currency": "USD"}],
+        {"account_id": "DU1"},
+        year=2026,
+    )
+    da1_txt = exporter.format_da1_for_print(da1)
+    assert "Flex Tax XML Imported: Yes" in da1_txt
+    assert "Dividends: CHF" in da1_txt
+    assert "Withholding Tax: CHF" in da1_txt
+    assert "Total Foreign Dividends (DA-1):" in da1_txt
+    assert "Total Foreign Withholding Tax (DA-1):" in da1_txt
+
+    wealth = exporter.generate_wealth_statement(
+        [],
+        [{"name": "VIAC Global 80", "institution": "VIAC", "category": "pension_pillar_3a", "purpose": "pillar_3a", "currency": "CHF", "balance": 5000.0}],
+        {"account_id": "DU1", "total_cash": 1000.0},
+        year=2026,
+    )
+    assert wealth["summary"]["total_net_wealth_chf"] == pytest.approx(6000.0)
+    assert wealth["summary"]["pillar_3a_exempt_chf"] == pytest.approx(5000.0)
+    assert wealth["summary"]["taxable_net_wealth_chf"] == pytest.approx(1000.0)
+
+    wealth_txt = exporter.format_wealth_statement_for_print(wealth)
+    assert "ZURICH ORDINARY TAX SUMMARY" in wealth_txt
+    assert "Pillar 3a Deduction:" in wealth_txt
+    assert "Swiss Verrechnungssteuer Reclaimable (35%):" in wealth_txt
+    assert "DA-1 Foreign Withholding Credit:" in wealth_txt
+    assert "Taxable Net Wealth (excl. Pillar 3a):" in wealth_txt
+
+
+def test_wealth_and_performance_export_routes(tmp_path, monkeypatch):
+    tmp_assets = ManualAssetManager(data_dir=tmp_path)
+    tmp_assets.add_asset({
+        "name": "Emergency Cash",
+        "institution": "UBS",
+        "category": "cash",
+        "purpose": "emergency_fund",
+        "currency": "CHF",
+        "balance": 30000.0,
+    })
+    monkeypatch.setattr(app_routes, "manual_asset_manager", tmp_assets)
+    monkeypatch.setattr(app_routes, "get_current_portfolio_data", lambda include_manual=True: _sample_portfolio())
+    client = app.test_client()
+
+    res_inc = client.get("/api/export/wealth?year=2026&format=json")
+    assert res_inc.status_code == 200
+    assert res_inc.get_json()["summary"]["total_bank_chf"] == pytest.approx(30500.0)
+
+    res_exc = client.get("/api/export/wealth?year=2026&format=json&include_manual=false")
+    assert res_exc.status_code == 200
+    assert res_exc.get_json()["summary"]["total_bank_chf"] == pytest.approx(500.0)
+
+    perf_txt = client.get("/api/export/performance?format=txt").get_data(as_text=True)
+    assert "CHF " in perf_txt
+    assert "$" not in perf_txt
+
+
+def test_goals_reflect_wealth_profile(tmp_path, monkeypatch):
+    import dashboard_app.services.goals as goals_mod
+
+    tmp_prof = WealthProfileManager(profile_file=tmp_path / "wp.json")
+    monkeypatch.setattr(goals_mod, "get_wealth_profile_manager", lambda: tmp_prof)
+    data = get_goal_progress_data(_sample_portfolio())
+    assert data["monthly_breakdown"]["ibkr_investment"] == pytest.approx(500.0)
+    assert data["goals"]["emergency_fund"]["target"] == pytest.approx(30000.0)
+    assert data["goals"]["annual_investment_target"]["target"] == pytest.approx(
+        data["monthly_breakdown"]["total_investment"] * 12
+    )
+    assert data["projections"]["balanced"]["projected_value"] > 0
