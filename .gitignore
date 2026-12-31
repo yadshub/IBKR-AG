@@ -31,8 +31,10 @@ Thumbs.db
 # IBKR specific
 tws_settings/
 ibkr_logs/
-ibkr_portfolio_manager/__pycache__/config.cpython-310.pyc
-ibkr_portfolio_manager/__pycache__/main.cpython-310.pyc
+
+# Test and frontend build caches
+.pytest_cache/
+*.tsbuildinfo
 
 # uv and virtual environment
 .venv/
