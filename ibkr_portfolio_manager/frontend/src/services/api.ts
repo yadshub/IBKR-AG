@@ -1,7 +1,11 @@
 import type {
   ActionItemsResponse,
+  DiagnosticsResponse,
   ExportFileItem,
+  FxRatesResponse,
+  GoalsProgressResponse,
   ManualAsset,
+  PerformanceAttributionResponse,
   Pillar3aStatus,
   PortfolioAlert,
   PortfolioEvaluationResponse,
@@ -9,9 +13,13 @@ import type {
   RebalancePlan,
   RemittanceSummary,
   RemittanceTransaction,
+  ScenarioImpactResponse,
+  ScenarioTradeLeg,
   SectorAnalysisResponse,
   StressTestResponse,
   TaxOptimizationResponse,
+  TransactionRecord,
+  TransactionsResponse,
   WealthProfile,
   WholeWalletSnapshot,
 } from '../types/portfolio';
@@ -70,11 +78,32 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // FX Rates & Diagnostics
+  getFxRates: (refresh = false) =>
+    requestJson<FxRatesResponse>(`/api/fx-rates${refresh ? '?refresh=true' : ''}`),
+  getDiagnostics: () => requestJson<DiagnosticsResponse>('/api/diagnostics'),
+
+  // History Import
+  importHistoryFile: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson<{ success: boolean; count?: number; latest_date?: string | null; error?: string }>(
+      '/api/history/import',
+      { method: 'POST', body: fd },
+    );
+  },
+
   // Remittance
-  getRemittances: () =>
-    requestJson<{ success: boolean; transactions: RemittanceTransaction[]; summary: RemittanceSummary }>(
-      '/api/remittance',
-    ),
+  getRemittances: (year?: string | number) => {
+    const qs = year !== undefined && year !== '' ? `?year=${encodeURIComponent(String(year))}` : '';
+    return requestJson<{
+      success: boolean;
+      transactions: RemittanceTransaction[];
+      summary: RemittanceSummary;
+      selected_year?: string | number;
+      available_years?: number[];
+    }>(`/api/remittance${qs}`);
+  },
   addRemittance: (payload: {
     date: string;
     amount_chf: number;
@@ -88,8 +117,83 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  updateRemittance: (
+    id: string,
+    payload: {
+      date?: string;
+      amount_chf?: number;
+      rate?: number;
+      category?: string;
+      destination?: string;
+      notes?: string;
+    },
+  ) =>
+    requestJson<{ success: boolean; transaction: RemittanceTransaction }>(
+      `/api/remittance/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    ),
   deleteRemittance: (id: string) =>
     requestJson<{ success: boolean }>(`/api/remittance/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Transactions Ledger
+  getTransactions: (params?: { year?: string | number; type?: string; symbol?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.year && params.year !== 'all') q.set('year', String(params.year));
+    if (params?.type && params.type !== 'ALL') q.set('type', params.type);
+    if (params?.symbol) q.set('symbol', params.symbol);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    return requestJson<TransactionsResponse>(`/api/transactions${qs}`);
+  },
+  addTransaction: (payload: {
+    date: string;
+    symbol?: string;
+    type: string;
+    quantity?: number;
+    price?: number;
+    amount?: number;
+    commission?: number;
+    currency: string;
+    notes?: string;
+  }) =>
+    requestJson<{ success: boolean; transaction: TransactionRecord }>('/api/transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteTransaction: (id: string) =>
+    requestJson<{ success: boolean }>(`/api/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  importTransactionsFlex: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson<{ success: boolean; imported?: number; skipped_duplicates?: number; total?: number; error?: string }>(
+      '/api/transactions/import-flex',
+      { method: 'POST', body: fd },
+    );
+  },
+  syncIbkrTransactions: () =>
+    requestJson<{ success: boolean; executions_found?: number; imported?: number; skipped_duplicates?: number; total?: number; error?: string }>(
+      '/api/transactions/sync-ibkr',
+      { method: 'POST' },
+    ),
+
+  // Goals & Projections
+  getGoals: () => requestJson<{ success: boolean; data: GoalsProgressResponse; timestamp: string }>('/api/goals'),
+  getGoalsConfig: () => requestJson<{ success: boolean; config: Record<string, unknown> }>('/api/goals/config'),
+  updateGoalsConfig: (payload: Record<string, unknown>) =>
+    requestJson<{ success: boolean; updated_config: Record<string, unknown> }>('/api/goals/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  toggleGoal: (goalKey: string) =>
+    requestJson<{ success: boolean; goal: string; enabled: boolean; message: string }>(
+      `/api/goals/toggle/${encodeURIComponent(goalKey)}`,
+      { method: 'POST' },
+    ),
 
   // Action Items
   getActionItems: () => requestJson<ActionItemsResponse>('/api/action-items'),
@@ -112,6 +216,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ scenarios, include_manual: includeManual }),
     }),
+  modelScenario: (changes: ScenarioTradeLeg[]) =>
+    requestJson<{ success: boolean; impact: ScenarioImpactResponse; timestamp: string }>('/api/scenario/model', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ changes }),
+    }),
   simulateRebalance: (targetAllocation: Record<string, number>) =>
     requestJson<{ success: boolean; rebalancing_plan: RebalancePlan; timestamp: string }>('/api/scenario/rebalance', {
       method: 'POST',
@@ -122,6 +232,8 @@ export const api = {
   // Analytics
   getSectorAnalysis: () =>
     requestJson<{ success: boolean; data: SectorAnalysisResponse }>('/api/analytics/sectors'),
+  getPerformanceAttribution: () =>
+    requestJson<{ success: boolean; data: PerformanceAttributionResponse }>('/api/analytics/performance'),
   getTaxOptimization: () =>
     requestJson<{ success: boolean; data: TaxOptimizationResponse }>('/api/analytics/tax'),
 

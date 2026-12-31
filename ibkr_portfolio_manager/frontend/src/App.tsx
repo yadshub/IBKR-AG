@@ -20,6 +20,8 @@ import { RiskScenariosPage } from './pages/RiskScenariosPage';
 import { ManualAssetsPage } from './pages/ManualAssetsPage';
 import { RemittancePage } from './pages/RemittancePage';
 import { ActionsPage } from './pages/ActionsPage';
+import { TransactionsPage } from './pages/TransactionsPage';
+import { SettingsPage } from './pages/SettingsPage';
 
 export const App: React.FC = () => {
   const themeMode = usePortfolioStore((s) => s.themeMode);
@@ -46,6 +48,8 @@ export const App: React.FC = () => {
               <Route path="/scenarios" element={<RiskScenariosPage />} />
               <Route path="/assets" element={<ManualAssetsPage />} />
               <Route path="/remittance" element={<RemittancePage />} />
+              <Route path="/transactions" element={<TransactionsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
               <Route path="/actions" element={<ActionsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

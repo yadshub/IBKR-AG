@@ -7,7 +7,11 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  FormControl,
   IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
   Slider,
   Table,
   TableBody,
@@ -29,6 +33,7 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import CodeRoundedIcon from '@mui/icons-material/CodeRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
+import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import {
   Bar,
   BarChart,
@@ -42,7 +47,13 @@ import {
 import { api } from '../services/api';
 import { usePortfolioStore } from '../store/usePortfolioStore';
 import { formatChf, formatPercent } from '../utils/format';
-import type { PortfolioAlert, RebalancePlan, StressScenarioResult } from '../types/portfolio';
+import type {
+  PortfolioAlert,
+  RebalancePlan,
+  ScenarioImpactResponse,
+  ScenarioTradeLeg,
+  StressScenarioResult,
+} from '../types/portfolio';
 
 const STRESS_OPTIONS = [
   { key: 'market_crash_10', label: 'Correction (−10%)' },
@@ -83,6 +94,12 @@ export const RiskScenariosPage: React.FC = () => {
   const [jsonText, setJsonText] = useState(JSON.stringify({ CHSPI: 70, ROP: 10, NESN: 10, ABBN: 10 }, null, 2));
   const [rebalPlan, setRebalPlan] = useState<RebalancePlan | null>(null);
   const [rebalBusy, setRebalBusy] = useState(false);
+
+  const [tradeLegs, setTradeLegs] = useState<ScenarioTradeLeg[]>([
+    { action: 'buy', symbol: 'CHSPI', amount_chf: 1000 },
+  ]);
+  const [modelResult, setModelResult] = useState<ScenarioImpactResponse | null>(null);
+  const [modelBusy, setModelBusy] = useState(false);
 
   const totalWeight = useMemo(() => targets.reduce((s, r) => s + Number(r.weight || 0), 0), [targets]);
 
@@ -165,6 +182,26 @@ export const RiskScenariosPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Rebalance simulation failed.', 'error');
     } finally {
       setRebalBusy(false);
+    }
+  };
+
+  const handleModelScenario = async () => {
+    const valid = tradeLegs.filter((l) => l.symbol.trim() && Number(l.amount_chf) > 0);
+    if (valid.length === 0) {
+      showToast('Add at least one trade leg with a symbol and positive CHF amount.', 'warning');
+      return;
+    }
+    setModelBusy(true);
+    try {
+      const res = await api.modelScenario(
+        valid.map((l) => ({ ...l, symbol: l.symbol.trim().toUpperCase(), amount_chf: Number(l.amount_chf) })),
+      );
+      setModelResult(res.impact);
+      if (res.impact?.error) showToast(res.impact.error, 'warning');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Scenario modeling failed.', 'error');
+    } finally {
+      setModelBusy(false);
     }
   };
 
@@ -555,6 +592,162 @@ export const RiskScenariosPage: React.FC = () => {
                     </TableBody>
                   </Table>
                 </TableContainer>
+              )}
+            </Box>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* What-If Trade Modeler */}
+      <Card>
+        <CardContent sx={{ p: 2.5 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <TuneRoundedIcon color="primary" />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                What-If Trade Modeler
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<AddRoundedIcon />}
+                onClick={() => setTradeLegs((prev) => [...prev, { action: 'buy', symbol: '', amount_chf: 500 }])}
+              >
+                Add Leg
+              </Button>
+              <Button
+                variant="contained"
+                startIcon={modelBusy ? <CircularProgress size={16} color="inherit" /> : <PlayArrowRoundedIcon />}
+                disabled={modelBusy}
+                onClick={handleModelScenario}
+              >
+                Model Impact
+              </Button>
+            </Box>
+          </Box>
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            {tradeLegs.map((leg, idx) => (
+              <Box
+                key={idx}
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '100px 1fr 120px 40px', sm: '120px 1fr 160px 40px' },
+                  gap: 1.5,
+                  alignItems: 'center',
+                }}
+              >
+                <FormControl size="small">
+                  <InputLabel>Action</InputLabel>
+                  <Select
+                    label="Action"
+                    value={leg.action}
+                    onChange={(e) =>
+                      setTradeLegs((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, action: e.target.value as 'buy' | 'sell' } : item)),
+                      )
+                    }
+                  >
+                    <MenuItem value="buy">BUY</MenuItem>
+                    <MenuItem value="sell">SELL</MenuItem>
+                  </Select>
+                </FormControl>
+                <TextField
+                  size="small"
+                  label="Symbol"
+                  placeholder="e.g. CHSPI, NESN"
+                  value={leg.symbol}
+                  onChange={(e) =>
+                    setTradeLegs((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, symbol: e.target.value.toUpperCase() } : item)),
+                    )
+                  }
+                />
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Amount (CHF)"
+                  inputProps={{ min: 0, step: 50 }}
+                  value={leg.amount_chf}
+                  onChange={(e) =>
+                    setTradeLegs((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, amount_chf: Number(e.target.value) || 0 } : item)),
+                    )
+                  }
+                />
+                <IconButton
+                  size="small"
+                  color="error"
+                  disabled={tradeLegs.length <= 1}
+                  onClick={() => setTradeLegs((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label="Remove trade leg"
+                >
+                  <DeleteOutlineRoundedIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            ))}
+          </Box>
+
+          {modelResult && (
+            <Box sx={{ mt: 2.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {modelResult.error ? (
+                <Alert severity="info">{modelResult.error}</Alert>
+              ) : (
+                <>
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
+                    <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: theme.palette.m3.surfaceContainer }}>
+                      <Typography variant="caption" color="text.secondary">Invested (Before → After)</Typography>
+                      <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 700, mt: 0.25 }}>
+                        {formatChf(modelResult.current_portfolio?.invested_value, 0)} → {formatChf(modelResult.projected_portfolio?.invested_value, 0)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: theme.palette.m3.surfaceContainer }}>
+                      <Typography variant="caption" color="text.secondary">Cash (Before → After)</Typography>
+                      <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 700, mt: 0.25 }}>
+                        {formatChf(modelResult.current_portfolio?.cash_chf, 0)} → {formatChf(modelResult.projected_portfolio?.cash_chf, 0)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: theme.palette.m3.surfaceContainer }}>
+                      <Typography variant="caption" color="text.secondary">Est. Fees &amp; Conc. Risk</Typography>
+                      <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 700, mt: 0.25 }}>
+                        {formatChf(modelResult.impact_summary?.estimated_transaction_costs)} · {modelResult.risk_metrics?.concentration_risk ?? '—'}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: theme.palette.m3.surfaceContainer }}>
+                      <Typography variant="caption" color="text.secondary">Diversification Score</Typography>
+                      <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 700, mt: 0.25 }}>
+                        {modelResult.risk_metrics?.diversification_score?.toFixed(1) ?? '0.0'} / 100
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  {modelResult.projected_portfolio?.holdings && (
+                    <TableContainer sx={{ borderRadius: 3, border: `1px solid ${theme.palette.divider}` }}>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Symbol</TableCell>
+                            <TableCell align="right">Projected Value (CHF)</TableCell>
+                            <TableCell align="right">Projected Weight %</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {Object.values(modelResult.projected_portfolio.holdings)
+                            .sort((a, b) => b.value_chf - a.value_chf)
+                            .map((h) => (
+                              <TableRow key={h.symbol}>
+                                <TableCell sx={{ fontWeight: 700 }}>{h.symbol}</TableCell>
+                                <TableCell align="right" className="tabular-nums">{formatChf(h.value_chf, 0)}</TableCell>
+                                <TableCell align="right" className="tabular-nums">{formatPercent(h.percentage, 1)}</TableCell>
+                              </TableRow>
+                            ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </>
               )}
             </Box>
           )}

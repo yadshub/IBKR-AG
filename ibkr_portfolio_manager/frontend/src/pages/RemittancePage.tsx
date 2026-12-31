@@ -5,6 +5,10 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
   IconButton,
   InputLabel,
@@ -17,6 +21,8 @@ import {
 } from '@mui/material';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
+import EditRoundedIcon from '@mui/icons-material/EditRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api } from '../services/api';
@@ -38,6 +44,9 @@ export const RemittancePage: React.FC = () => {
     category_split_chf: {},
   });
 
+  const currentYear = String(new Date().getFullYear());
+  const [selectedYear, setSelectedYear] = useState<string>(currentYear);
+  const [availableYears, setAvailableYears] = useState<number[]>([Number(currentYear)]);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [amountChf, setAmountChf] = useState('');
   const [rate, setRate] = useState('92.50');
@@ -45,23 +54,27 @@ export const RemittancePage: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const [editTarget, setEditTarget] = useState<RemittanceTransaction | null>(null);
+  const [editForm, setEditForm] = useState({ date: '', amount_chf: '', rate: '', category: 'invest_house', notes: '' });
   const [deleteTarget, setDeleteTarget] = useState<RemittanceTransaction | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (yearFilter = selectedYear) => {
     try {
-      const res = await api.getRemittances();
+      const res = await api.getRemittances(yearFilter);
       if (res.success) {
         setTransactions(res.transactions ?? []);
         setSummary(res.summary);
+        const yrs = Array.from(new Set([Number(currentYear), ...(res.available_years ?? [])])).sort((a, b) => b - a);
+        setAvailableYears(yrs);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load remittances.', 'error');
     }
-  }, [showToast]);
+  }, [currentYear, selectedYear, showToast]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadData(selectedYear);
+  }, [loadData, selectedYear]);
 
   const projectedInr = useMemo(() => {
     const chf = parseFloat(amountChf);
@@ -87,6 +100,47 @@ export const RemittancePage: React.FC = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editTarget) return;
+    const chf = parseFloat(editForm.amount_chf);
+    const fx = parseFloat(editForm.rate);
+    if (Number.isNaN(chf) || chf <= 0 || Number.isNaN(fx) || fx <= 0) return;
+    try {
+      await api.updateRemittance(editTarget.id, {
+        date: editForm.date,
+        amount_chf: chf,
+        rate: fx,
+        category: editForm.category,
+        notes: editForm.notes,
+      });
+      setEditTarget(null);
+      showToast('Remittance updated.', 'success');
+      await loadData(selectedYear);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Update failed.', 'error');
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = ['date', 'category', 'amount_chf', 'rate', 'amount_inr', 'notes'];
+    const escape = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      header.join(','),
+      ...transactions.map((t) =>
+        [t.date, t.category, t.amount_chf, t.rate, t.amount_inr, t.notes ?? ''].map(escape).join(','),
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `remittances_${selectedYear}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handleDelete = async () => {
@@ -138,11 +192,31 @@ export const RemittancePage: React.FC = () => {
         enableSorting: false,
         meta: { align: 'center' },
         cell: (info) => (
-          <Tooltip title="Delete transaction">
-            <IconButton size="small" color="error" onClick={() => setDeleteTarget(info.row.original)}>
-              <DeleteOutlineRoundedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
+          <Box sx={{ display: 'flex', justifyContent: 'center', gap: 0.5 }}>
+            <Tooltip title="Edit transaction">
+              <IconButton
+                size="small"
+                onClick={() => {
+                  const row = info.row.original;
+                  setEditTarget(row);
+                  setEditForm({
+                    date: row.date,
+                    amount_chf: String(row.amount_chf),
+                    rate: String(row.rate),
+                    category: row.category,
+                    notes: row.notes || '',
+                  });
+                }}
+              >
+                <EditRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title="Delete transaction">
+              <IconButton size="small" color="error" onClick={() => setDeleteTarget(info.row.original)}>
+                <DeleteOutlineRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
         ),
       },
     ],
@@ -260,11 +334,27 @@ export const RemittancePage: React.FC = () => {
 
         <Card>
           <CardContent sx={{ p: 2.5 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-              <HistoryRoundedIcon color="primary" />
-              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                Transfer History
-              </Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <HistoryRoundedIcon color="primary" />
+                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                  Transfer History
+                </Typography>
+              </Box>
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                <FormControl size="small" sx={{ minWidth: 120 }}>
+                  <InputLabel>Year</InputLabel>
+                  <Select label="Year" value={selectedYear} onChange={(e) => setSelectedYear(String(e.target.value))}>
+                    <MenuItem value="all">All Years</MenuItem>
+                    {availableYears.map((yr) => (
+                      <MenuItem key={yr} value={String(yr)}>{yr}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <Button size="small" variant="outlined" startIcon={<DownloadRoundedIcon />} onClick={handleExportCsv} disabled={transactions.length === 0}>
+                  CSV
+                </Button>
+              </Box>
             </Box>
             <DataTable
               data={transactions}
@@ -275,6 +365,54 @@ export const RemittancePage: React.FC = () => {
           </CardContent>
         </Card>
       </Box>
+
+      <Dialog open={Boolean(editTarget)} onClose={() => setEditTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Edit Transfer</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: 1.5 }}>
+          <TextField
+            size="small"
+            type="date"
+            label="Transfer Date"
+            slotProps={{ inputLabel: { shrink: true } }}
+            value={editForm.date}
+            onChange={(e) => setEditForm((f) => ({ ...f, date: e.target.value }))}
+          />
+          <TextField
+            size="small"
+            type="number"
+            label="Amount (CHF)"
+            inputProps={{ step: '0.01', min: '0.01' }}
+            value={editForm.amount_chf}
+            onChange={(e) => setEditForm((f) => ({ ...f, amount_chf: e.target.value }))}
+          />
+          <TextField
+            size="small"
+            type="number"
+            label="FX Rate (CHF → INR)"
+            inputProps={{ step: '0.01', min: '0.01' }}
+            value={editForm.rate}
+            onChange={(e) => setEditForm((f) => ({ ...f, rate: e.target.value }))}
+          />
+          <FormControl size="small">
+            <InputLabel>Category</InputLabel>
+            <Select label="Category" value={editForm.category} onChange={(e) => setEditForm((f) => ({ ...f, category: String(e.target.value) }))}>
+              <MenuItem value="invest_house">NRE House Fund</MenuItem>
+              <MenuItem value="family_support">Family Support</MenuItem>
+              <MenuItem value="savings">General Savings</MenuItem>
+            </Select>
+          </FormControl>
+          <TextField
+            size="small"
+            label="Notes (optional)"
+            value={editForm.notes}
+            onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setEditTarget(null)} color="inherit">Cancel</Button>
+          <Button variant="contained" onClick={handleSaveEdit}>Save</Button>
+        </DialogActions>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

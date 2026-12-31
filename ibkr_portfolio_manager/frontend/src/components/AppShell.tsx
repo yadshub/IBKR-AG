@@ -39,6 +39,8 @@ import WifiRoundedIcon from '@mui/icons-material/WifiRounded';
 import WifiOffRoundedIcon from '@mui/icons-material/WifiOffRounded';
 import PowerRoundedIcon from '@mui/icons-material/PowerRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
+import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePortfolioStore } from '../store/usePortfolioStore';
 import { socketActions } from '../services/socket';
@@ -73,6 +75,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/scenarios': 'Risk & Scenarios',
   '/assets': 'Manual Assets',
   '/remittance': 'Remittance Tracker',
+  '/transactions': 'Transactions & Dividends',
+  '/settings': 'Settings & Diagnostics',
 };
 
 interface AppShellProps {
@@ -115,6 +119,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       items: [
         { label: 'Overview', path: '/', icon: <DashboardRoundedIcon /> },
         { label: 'Positions', path: '/positions', icon: <FormatListBulletedRoundedIcon /> },
+        { label: 'Transactions', path: '/transactions', icon: <ReceiptLongRoundedIcon /> },
         { label: 'Analytics', path: '/analytics', icon: <InsightsRoundedIcon /> },
       ],
     },
@@ -350,6 +355,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </ListItemButton>
           </Tooltip>
         )}
+
+        <Tooltip title={isRail ? 'Settings' : ''} placement="right">
+          <ListItemButton
+            onClick={() => handleNav('/settings')}
+            selected={location.pathname === '/settings'}
+            sx={{ borderRadius: 7, justifyContent: isRail ? 'center' : 'flex-start', px: isRail ? 0 : 1.75 }}
+          >
+            <ListItemIcon sx={{ minWidth: isRail ? 0 : 34, justifyContent: 'center', color: 'inherit' }}>
+              <SettingsRoundedIcon />
+            </ListItemIcon>
+            {!isRail && (
+              <ListItemText primary="Settings" primaryTypographyProps={{ fontSize: '0.875rem' }} />
+            )}
+          </ListItemButton>
+        </Tooltip>
 
         <Tooltip title={isRail ? 'Shutdown Server' : ''} placement="right">
           <ListItemButton

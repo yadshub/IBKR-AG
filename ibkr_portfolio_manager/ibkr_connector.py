@@ -11,6 +11,7 @@ Threading architecture:
 
 import asyncio
 import logging
+import math
 import os
 import threading
 import time
@@ -53,6 +54,8 @@ class IBKRConnector:
         self._account_summary: Dict = {}
         self._positions: List = []
         self._last_update: Optional[datetime] = None
+        self._pnl_sub = None
+        self._daily_pnl: Optional[float] = None
         self._lock = threading.Lock()
 
         # ── Background IB event loop ──────────────────────────────────────
@@ -154,6 +157,14 @@ class IBKRConnector:
             self.logger.error(f"Error during disconnect: {e}")
 
     async def _async_disconnect(self):
+        if self._pnl_sub is not None:
+            try:
+                self.ib.cancelPnL(self._pnl_sub.account, getattr(self._pnl_sub, 'modelCode', ''))
+            except Exception as e:
+                self.logger.debug(f"cancelPnL ignored during disconnect: {e}")
+            finally:
+                self._pnl_sub = None
+        self._daily_pnl = None
         try:
             self.ib.cancelAccountSummary()
         except Exception:
@@ -177,22 +188,48 @@ class IBKRConnector:
         await self.ib.reqAccountSummaryAsync()
         # Give account values a moment to arrive
         await asyncio.sleep(2.0)
+        # Subscribe to account-level daily P&L when an account ID is available
+        try:
+            portfolio_items = list(self.ib.portfolio())
+            summary_items = list(self.ib.accountSummary())
+            account_id = (
+                portfolio_items[0].account
+                if portfolio_items
+                else (summary_items[0].account if summary_items else None)
+            )
+            if account_id:
+                self._pnl_sub = self.ib.reqPnL(account_id)
+                await asyncio.sleep(0.5)
+        except Exception as e:
+            self.logger.warning(f"Could not subscribe to IBKR daily PnL (non-fatal): {e}")
+            self._pnl_sub = None
 
     # ── Data cache ────────────────────────────────────────────────────────
 
     async def _async_read_ib_snapshot(self):
-        """Read portfolio items and account summary safely on the IB event loop."""
-        return list(self.ib.portfolio()), list(self.ib.accountSummary())
+        """Read portfolio items, account summary, and daily PnL safely on the IB event loop."""
+        raw_daily_pnl = getattr(self._pnl_sub, 'dailyPnL', None) if self._pnl_sub is not None else None
+        return list(self.ib.portfolio()), list(self.ib.accountSummary()), raw_daily_pnl
 
     def _update_cached_data(self):
         """Refresh cached account summary and positions from IB object."""
         try:
-            portfolio_items, summary_items = self._run_on_ib_loop(
+            portfolio_items, summary_items, raw_daily_pnl = self._run_on_ib_loop(
                 self._async_read_ib_snapshot(), timeout=10.0
             )
             if not portfolio_items:
                 self.logger.warning("_update_cached_data: portfolio() is empty")
                 return
+
+            daily_pnl_val = 0.0
+            if raw_daily_pnl is not None:
+                try:
+                    candidate = float(raw_daily_pnl)
+                    if math.isfinite(candidate) and abs(candidate) < 1e15:
+                        daily_pnl_val = candidate
+                        self._daily_pnl = candidate
+                except (TypeError, ValueError):
+                    pass
 
             total_market_value = 0.0
             total_unrealized_pnl = 0.0
@@ -258,6 +295,7 @@ class IBKRConnector:
                 'total_value': round(total_market_value, 2),
                 'total_cash': round(total_cash, 2),
                 'unrealized_pnl': round(total_unrealized_pnl, 2),
+                'daily_pnl': round(daily_pnl_val, 2),
                 'positions_count': len(new_positions),
                 'currency': 'CHF',
             }
@@ -286,6 +324,7 @@ class IBKRConnector:
                 'total_value': 2815.07,
                 'total_cash': 0.0,
                 'unrealized_pnl': -92.18,
+                'daily_pnl': 18.45,
                 'positions_count': 6,
             }
             self._positions = [
@@ -577,6 +616,89 @@ class IBKRConnector:
                 self.logger.warning(f"[ticker_details] Fundamentals failed (likely no subscription): {e}")
 
         self.logger.info(f"[ticker_details] COMPLETE for {symbol}")
+
+    # ── Executions / trade fills ──────────────────────────────────────────
+
+    def get_executions(self) -> List[Dict[str, Any]]:
+        """Fetch recent trade executions from IBKR."""
+        if not self.connected:
+            return []
+        if self._is_simulation_mode():
+            today = datetime.now().strftime('%Y-%m-%d')
+            return [
+                {
+                    'exec_id': 'SIM-EXEC-001',
+                    'date': today,
+                    'time': '10:15:00',
+                    'symbol': 'CHSPI',
+                    'side': 'BUY',
+                    'quantity': 2.0,
+                    'price': 151.31,
+                    'currency': 'CHF',
+                    'commission': 5.0,
+                    'exchange': 'EBS',
+                    'account': 'DU12345 (SIM)',
+                    'source': 'ibkr_live',
+                },
+                {
+                    'exec_id': 'SIM-EXEC-002',
+                    'date': today,
+                    'time': '11:42:00',
+                    'symbol': 'NESN',
+                    'side': 'BUY',
+                    'quantity': 1.0,
+                    'price': 76.37,
+                    'currency': 'CHF',
+                    'commission': 5.0,
+                    'exchange': 'EBS',
+                    'account': 'DU12345 (SIM)',
+                    'source': 'ibkr_live',
+                },
+            ]
+        try:
+            return self._run_on_ib_loop(self._async_get_executions(), timeout=15.0)
+        except Exception as e:
+            self.logger.error(f"Error fetching executions: {e}")
+            return []
+
+    async def _async_get_executions(self) -> List[Dict[str, Any]]:
+        fills = await self.ib.reqExecutionsAsync()
+        results: List[Dict[str, Any]] = []
+        for fill in fills or []:
+            ex = getattr(fill, 'execution', None)
+            contract = getattr(fill, 'contract', None)
+            comm_report = getattr(fill, 'commissionReport', None)
+            if ex is None or contract is None:
+                continue
+            exec_time = getattr(ex, 'time', None)
+            if hasattr(exec_time, 'strftime'):
+                date_str = exec_time.strftime('%Y-%m-%d')
+                time_str = exec_time.strftime('%H:%M:%S')
+            else:
+                date_str = datetime.now().strftime('%Y-%m-%d')
+                time_str = str(exec_time or '')
+            raw_side = str(getattr(ex, 'side', '') or '').upper()
+            side = 'BUY' if raw_side in ('BOT', 'BUY') else ('SELL' if raw_side in ('SLD', 'SELL') else raw_side)
+            comm_val = getattr(comm_report, 'commission', 0.0) if comm_report is not None else 0.0
+            try:
+                comm_float = abs(float(comm_val)) if comm_val is not None and math.isfinite(float(comm_val)) and abs(float(comm_val)) < 1e12 else 0.0
+            except (TypeError, ValueError):
+                comm_float = 0.0
+            results.append({
+                'exec_id': str(getattr(ex, 'execId', '') or ''),
+                'date': date_str,
+                'time': time_str,
+                'symbol': str(getattr(contract, 'symbol', '') or '').upper(),
+                'side': side,
+                'quantity': float(getattr(ex, 'shares', 0.0) or 0.0),
+                'price': float(getattr(ex, 'price', 0.0) or 0.0),
+                'currency': str(getattr(contract, 'currency', 'CHF') or 'CHF').upper(),
+                'commission': round(comm_float, 2),
+                'exchange': str(getattr(ex, 'exchange', '') or getattr(contract, 'exchange', '') or ''),
+                'account': str(getattr(ex, 'acctNumber', '') or ''),
+                'source': 'ibkr_live',
+            })
+        return results
 
     # ── Market news ───────────────────────────────────────────────────────
 

@@ -73,8 +73,9 @@ export function formatFileSize(bytes?: number): string {
   return `${(bytes / 1024 ** idx).toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
-export function approxChf(balance: number, currency: string): number {
-  const rate = FX_TO_CHF[currency.toUpperCase()] ?? 1.0;
+export function approxChf(balance: number, currency: string, liveRates?: Record<string, number>): number {
+  const key = currency.toUpperCase();
+  const rate = liveRates?.[key] ?? FX_TO_CHF[key] ?? 1.0;
   return balance * rate;
 }
 

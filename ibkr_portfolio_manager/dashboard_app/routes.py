@@ -3,6 +3,7 @@ from flask import render_template, render_template_string, jsonify, request, sen
 import logging
 import json
 import io
+import tempfile
 from pathlib import Path
 from datetime import datetime
 import pandas as pd
@@ -13,9 +14,12 @@ import signal
 
 # Imports from app and other modules
 from . import app, socketio
+from config import DASHBOARD_CONFIG, IBKR_CONFIG, LLM_CONFIG
 from ibkr_connector import get_ibkr_connector
 from .services.export_manager import get_export_manager
 from .services.history_manager import get_history_manager
+from .services.fx_rates import get_fx_service
+from .services.transactions import get_transaction_ledger
 from .services.llm_service import CLAUDE_DEFAULT_MODEL, CLAUDE_HAIKU_MODEL, GEMINI_MODEL
 from dashboard_app.services.swiss_tax_export import get_swiss_tax_exporter
 
@@ -218,10 +222,35 @@ remittance_manager = RemittanceManager()
 
 @app.route('/api/remittance', methods=['GET'])
 def list_remittances():
-    """Get all remittance transactions"""
+    """Get remittance transactions with optional year filtering (?year=all or ?year=YYYY)."""
     transactions = remittance_manager.get_all_transactions()
-    summary = remittance_manager.get_summary_stats(year=datetime.now().year)
-    return jsonify({'success': True, 'transactions': transactions, 'summary': summary})
+    available_years = sorted(
+        {
+            int(str(t.get('date', ''))[:4])
+            for t in transactions
+            if str(t.get('date', ''))[:4].isdigit()
+        },
+        reverse=True,
+    )
+    year_param = request.args.get('year', '').strip().lower()
+    if year_param == 'all':
+        selected_year = None
+        filtered_txs = transactions
+    elif year_param.isdigit():
+        selected_year = int(year_param)
+        year_prefix = str(selected_year)
+        filtered_txs = [t for t in transactions if str(t.get('date') or '').startswith(year_prefix)]
+    else:
+        selected_year = datetime.now().year
+        filtered_txs = transactions
+    summary = remittance_manager.get_summary_stats(year=selected_year)
+    return jsonify({
+        'success': True,
+        'transactions': filtered_txs,
+        'summary': summary,
+        'selected_year': 'all' if selected_year is None else selected_year,
+        'available_years': available_years,
+    })
 
 @app.route('/api/remittance', methods=['POST'])
 def add_remittance():
@@ -235,11 +264,216 @@ def add_remittance():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 400
 
+@app.route('/api/remittance/<transaction_id>', methods=['PUT'])
+def update_remittance(transaction_id):
+    """Update an existing remittance transaction"""
+    try:
+        data = request.json or {}
+        updated = remittance_manager.update_transaction(transaction_id, data)
+        if updated is None:
+            return jsonify({'success': False, 'error': 'Remittance transaction not found'}), 404
+        return jsonify({'success': True, 'transaction': updated})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
 @app.route('/api/remittance/<transaction_id>', methods=['DELETE'])
 def delete_remittance(transaction_id):
     """Delete a remittance transaction"""
     success = remittance_manager.delete_transaction(transaction_id)
     return jsonify({'success': success})
+
+
+# LIVE FX RATES, HISTORICAL NAV IMPORT, TRANSACTIONS LEDGER & DIAGNOSTICS
+@app.route('/api/fx-rates', methods=['GET'])
+def api_fx_rates():
+    """Return live or cached CHF FX conversion rates (CCY -> CHF)."""
+    try:
+        refresh = request.args.get('refresh', '').strip().lower() in ('1', 'true', 'yes')
+        fx_data = get_fx_service().get_rates(force_refresh=refresh)
+        return jsonify({'success': True, **fx_data})
+    except Exception as e:
+        logger.error(f"Error fetching FX rates: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/history/import', methods=['POST'])
+def api_import_history():
+    """Import historical NAV data from an IBKR Flex XML or Activity CSV file."""
+    tmp_path = None
+    try:
+        if 'file' not in request.files or not request.files['file'].filename:
+            return jsonify({'success': False, 'error': 'No file uploaded'}), 400
+        uploaded = request.files['file']
+        ext = Path(uploaded.filename).suffix.lower()
+        if ext not in ('.xml', '.csv'):
+            return jsonify({'success': False, 'error': 'Unsupported file type. Upload a .xml or .csv file.'}), 400
+        raw_bytes = uploaded.read()
+        if not raw_bytes or not raw_bytes.strip():
+            return jsonify({'success': False, 'error': 'Uploaded file is empty'}), 400
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp:
+            tmp.write(raw_bytes)
+            tmp_path = tmp.name
+
+        mgr = get_history_manager()
+        ok = mgr.import_ibkr_xml(tmp_path) if ext == '.xml' else mgr.import_ibkr_csv(tmp_path)
+        if not ok:
+            return jsonify({'success': False, 'error': f'No valid NAV records found in {uploaded.filename}'}), 400
+        history = mgr.get_history()
+        return jsonify({
+            'success': True,
+            'count': len(history),
+            'latest_date': history[-1]['date'] if history else None,
+        })
+    except Exception as e:
+        logger.error(f"Error importing history file: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 400
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+@app.route('/api/transactions', methods=['GET'])
+def api_list_transactions():
+    """List transactions from the local ledger with optional filters."""
+    try:
+        year_raw = request.args.get('year', '').strip()
+        year_val = int(year_raw) if year_raw.isdigit() else None
+        symbol = request.args.get('symbol', '').strip() or None
+        tx_type = request.args.get('type', '').strip() or None
+        start_date = request.args.get('start_date', '').strip() or None
+        end_date = request.args.get('end_date', '').strip() or None
+
+        ledger = get_transaction_ledger()
+        txs = ledger.get_transactions(
+            start_date=start_date,
+            end_date=end_date,
+            year=year_val,
+            symbol=symbol,
+            tx_type=tx_type,
+        )
+        all_txs = ledger.get_transactions()
+        available_years = sorted(
+            {int(str(t.get('date', ''))[:4]) for t in all_txs if str(t.get('date', ''))[:4].isdigit()},
+            reverse=True,
+        )
+        summary = ledger.get_summary(txs)
+        return jsonify({
+            'success': True,
+            'transactions': txs,
+            'summary': summary,
+            'available_years': available_years,
+        })
+    except Exception as e:
+        logger.error(f"Error listing transactions: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/transactions', methods=['POST'])
+def api_add_transaction():
+    """Add a manual transaction to the ledger."""
+    try:
+        data = request.get_json() or {}
+        record = get_transaction_ledger().add_transaction(data)
+        return jsonify({'success': True, 'transaction': record})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/transactions/<tx_id>', methods=['DELETE'])
+def api_delete_transaction(tx_id):
+    """Delete a transaction by ID."""
+    success = get_transaction_ledger().delete_transaction(tx_id)
+    return jsonify({'success': success})
+
+
+@app.route('/api/transactions/import-flex', methods=['POST'])
+def api_import_transactions_flex():
+    """Import trades and cash transactions from an IBKR Flex Query XML."""
+    try:
+        if 'file' in request.files and request.files['file'].filename:
+            xml_bytes = request.files['file'].read()
+        else:
+            xml_bytes = request.get_data()
+        if not xml_bytes or not xml_bytes.strip():
+            return jsonify({'success': False, 'error': 'No XML content uploaded'}), 400
+        stats = get_transaction_ledger().import_flex_xml(xml_bytes)
+        return jsonify({'success': True, **stats})
+    except Exception as e:
+        logger.error(f"Error importing transactions Flex XML: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/transactions/sync-ibkr', methods=['POST'])
+def api_sync_ibkr_transactions():
+    """Sync live trade executions from IBKR into the transaction ledger."""
+    try:
+        connector = get_ibkr_connector()
+        if not connector.connected:
+            return jsonify({'success': False, 'error': 'Not connected to IBKR'}), 503
+        executions = connector.get_executions()
+        stats = get_transaction_ledger().sync_ibkr_executions(executions)
+        return jsonify({'success': True, 'executions_found': len(executions), **stats})
+    except Exception as e:
+        logger.error(f"Error syncing IBKR executions: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/diagnostics', methods=['GET'])
+def api_diagnostics():
+    """Return read-only runtime diagnostics without exposing any secret values."""
+    try:
+        connector = get_ibkr_connector()
+        fx_status = get_fx_service().get_cached_status()
+        history_count = len(get_history_manager().get_history())
+        tx_count = len(get_transaction_ledger().get_transactions())
+        rem_count = len(remittance_manager.get_all_transactions())
+        manual_count = len(manual_asset_manager.get_all_assets())
+
+        return jsonify({
+            'success': True,
+            'ibkr': {
+                'host': IBKR_CONFIG.get('host', '127.0.0.1'),
+                'port': connector.port,
+                'client_id': IBKR_CONFIG.get('client_id', 1),
+                'trading_mode': connector.trading_mode,
+                'connected': connector.connected,
+                'monitoring': connector.monitoring,
+                'simulation': connector.simulation_mode,
+            },
+            'update_interval_sec': int(DASHBOARD_CONFIG.get('update_interval', 30)),
+            'api_keys': {
+                'google_gemini': bool(os.getenv('GOOGLE_API_KEY') or os.getenv('GEMINI_API_KEY')),
+                'anthropic_claude': bool(os.getenv('ANTHROPIC_API_KEY')),
+                'newsapi': bool(os.getenv('NEWS_API_KEY')),
+                'alpha_vantage': bool(os.getenv('ALPHA_VANTAGE_API_KEY')),
+                'finnhub': bool(os.getenv('FINNHUB_API_KEY')),
+            },
+            'llm_defaults': {
+                'gemini_model': LLM_CONFIG.get('gemini_model', GEMINI_MODEL),
+                'claude_default_model': LLM_CONFIG.get('claude_default_model', CLAUDE_DEFAULT_MODEL),
+                'claude_haiku_model': LLM_CONFIG.get('claude_haiku_model', CLAUDE_HAIKU_MODEL),
+            },
+            'fx_status': {
+                'source': fx_status.get('source'),
+                'is_live': fx_status.get('is_live'),
+                'updated_at': fx_status.get('updated_at'),
+                'rates': fx_status.get('rates'),
+            },
+            'storage_counts': {
+                'manual_assets': manual_count,
+                'transactions': tx_count,
+                'remittances': rem_count,
+                'history_points': history_count,
+            },
+            'timestamp': datetime.now().isoformat(),
+        })
+    except Exception as e:
+        logger.error(f"Error gathering diagnostics: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 @app.route('/api/test-news')
 def test_news():
@@ -867,17 +1101,48 @@ def import_tax_flex_xml():
 
 @app.route('/api/export/transactions', methods=['GET'])
 def export_transactions():
-    """Export transaction history"""
+    """Export transaction history as JSON, CSV, or printable TXT."""
     try:
-        # from swiss_tax_export import get_swiss_tax_exporter
-        exporter = get_swiss_tax_exporter()
-        
-        start_date = request.args.get('start_date')
-        end_date = request.args.get('end_date')
-        
-        # We would need a way to get transaction history
-        # For now return placeholder or unimplemented
-        return jsonify({'error': 'Transaction history export not yet implemented'}), 501
+        start_date = request.args.get('start_date', '').strip() or None
+        end_date = request.args.get('end_date', '').strip() or None
+        year_raw = request.args.get('year', '').strip()
+        year_val = int(year_raw) if year_raw.isdigit() else None
+        symbol = request.args.get('symbol', '').strip() or None
+        tx_type = request.args.get('type', '').strip() or None
+        format_type = request.args.get('format', 'json').strip().lower()
+
+        ledger = get_transaction_ledger()
+        txs = ledger.get_transactions(
+            start_date=start_date,
+            end_date=end_date,
+            year=year_val,
+            symbol=symbol,
+            tx_type=tx_type,
+        )
+        summary = ledger.get_summary(txs)
+
+        if format_type == 'csv':
+            cols = ['date', 'type', 'symbol', 'quantity', 'price', 'amount', 'currency', 'amount_chf', 'commission', 'source', 'notes']
+            df = pd.DataFrame(txs)
+            for col in cols:
+                if col not in df.columns:
+                    df[col] = '' if col in ('date', 'type', 'symbol', 'currency', 'source', 'notes') else 0.0
+            csv_buffer = io.StringIO()
+            df[cols].to_csv(csv_buffer, index=False)
+            return csv_buffer.getvalue(), 200, {
+                'Content-Type': 'text/csv; charset=utf-8',
+                'Content-Disposition': 'attachment; filename=Transactions_Export.csv',
+            }
+        elif format_type == 'txt':
+            report_text = ledger.format_for_print(txs, summary)
+            return report_text, 200, {'Content-Type': 'text/plain; charset=utf-8'}
+        else:
+            return jsonify({
+                'success': True,
+                'transactions': txs,
+                'summary': summary,
+                'export_date': datetime.now().isoformat(),
+            })
         
     except Exception as e:
         logger.error(f"Error exporting transactions: {e}")

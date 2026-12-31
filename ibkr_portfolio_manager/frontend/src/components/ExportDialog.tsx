@@ -29,11 +29,12 @@ import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import { usePortfolioStore } from '../store/usePortfolioStore';
 import { api } from '../services/api';
+import { socketActions } from '../services/socket';
 import { AiModelSelect } from './AiModelSelect';
 import { formatFileSize } from '../utils/format';
 import type { ExportFileItem } from '../types/portfolio';
 
-type ExportType = 'portfolio' | 'da1' | 'wealth' | 'performance' | 'goals';
+type ExportType = 'portfolio' | 'da1' | 'wealth' | 'performance' | 'goals' | 'transactions';
 
 export const ExportDialog: React.FC = () => {
   const theme = useTheme();
@@ -57,6 +58,10 @@ export const ExportDialog: React.FC = () => {
   const [xmlFile, setXmlFile] = useState<File | null>(null);
   const [xmlBusy, setXmlBusy] = useState(false);
   const [xmlStatus, setXmlStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [navFile, setNavFile] = useState<File | null>(null);
+  const [navBusy, setNavBusy] = useState(false);
+  const [navStatus, setNavStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [recentExports, setRecentExports] = useState<ExportFileItem[]>([]);
   const [showRecent, setShowRecent] = useState(false);
@@ -113,6 +118,32 @@ export const ExportDialog: React.FC = () => {
     }
   };
 
+  const handleUploadNav = async () => {
+    if (!navFile) {
+      setNavStatus({ type: 'error', text: 'Select an IBKR NAV XML or CSV file first.' });
+      return;
+    }
+    setNavBusy(true);
+    setNavStatus(null);
+    try {
+      const res = await api.importHistoryFile(navFile);
+      if (res.success) {
+        setNavStatus({
+          type: 'success',
+          text: `History updated: ${res.count ?? 0} total points (latest ${res.latest_date ?? 'N/A'}).`,
+        });
+        socketActions.requestHistory();
+        showToast('Performance history imported.', 'success');
+      } else {
+        setNavStatus({ type: 'error', text: res.error || 'Import failed.' });
+      }
+    } catch (err) {
+      setNavStatus({ type: 'error', text: err instanceof Error ? err.message : 'Upload failed.' });
+    } finally {
+      setNavBusy(false);
+    }
+  };
+
   const handleExport = async () => {
     setBusy(true);
     try {
@@ -139,6 +170,8 @@ export const ExportDialog: React.FC = () => {
           url = `/api/export/wealth?year=${taxYear}&format=${taxFormat}&include_manual=${includeManual}`;
         } else if (exportType === 'performance') {
           url = `/api/export/performance?period=${encodeURIComponent(perfPeriod)}&format=${taxFormat === 'csv' ? 'json' : taxFormat}`;
+        } else if (exportType === 'transactions') {
+          url = `/api/export/transactions?format=${taxFormat}`;
         } else {
           url = `/api/export/goals?format=${taxFormat === 'csv' ? 'json' : taxFormat}`;
         }
@@ -177,6 +210,7 @@ export const ExportDialog: React.FC = () => {
             <MenuItem value="wealth">Swiss Wealth Statement (Consolidated)</MenuItem>
             <MenuItem value="performance">Performance Report</MenuItem>
             <MenuItem value="goals">Financial Goals Progress</MenuItem>
+            <MenuItem value="transactions">Transaction &amp; Dividend Ledger</MenuItem>
           </Select>
         </FormControl>
 
@@ -218,6 +252,47 @@ export const ExportDialog: React.FC = () => {
           {xmlStatus && (
             <Alert severity={xmlStatus.type} sx={{ mt: 1.5, py: 0.25 }}>
               {xmlStatus.text}
+            </Alert>
+          )}
+        </Box>
+
+        {/* Performance NAV History Import */}
+        <Box
+          sx={{
+            p: 2,
+            borderRadius: 3,
+            border: `1px dashed ${theme.palette.divider}`,
+            bgcolor: theme.palette.m3.surfaceContainerLow,
+          }}
+        >
+          <Typography variant="subtitle2" gutterBottom>
+            Import Performance NAV History (IBKR XML / CSV)
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Button component="label" variant="outlined" size="small" startIcon={<UploadFileRoundedIcon />}>
+              {navFile ? navFile.name : 'Choose XML / CSV'}
+              <input
+                type="file"
+                hidden
+                accept=".xml,.csv"
+                onChange={(e) => {
+                  setNavFile(e.target.files?.[0] ?? null);
+                  setNavStatus(null);
+                }}
+              />
+            </Button>
+            <Button
+              variant="contained"
+              size="small"
+              onClick={handleUploadNav}
+              disabled={!navFile || navBusy}
+            >
+              {navBusy ? <CircularProgress size={16} color="inherit" /> : 'Import NAV'}
+            </Button>
+          </Box>
+          {navStatus && (
+            <Alert severity={navStatus.type} sx={{ mt: 1.5, py: 0.25 }}>
+              {navStatus.text}
             </Alert>
           )}
         </Box>
@@ -289,7 +364,9 @@ export const ExportDialog: React.FC = () => {
                   onChange={(e) => setTaxFormat(e.target.value as 'txt' | 'csv' | 'json')}
                 >
                   <MenuItem value="txt">Printable Text (.txt)</MenuItem>
-                  {(exportType === 'da1' || exportType === 'wealth') && <MenuItem value="csv">Spreadsheet (.csv)</MenuItem>}
+                  {(exportType === 'da1' || exportType === 'wealth' || exportType === 'transactions') && (
+                    <MenuItem value="csv">Spreadsheet (.csv)</MenuItem>
+                  )}
                   <MenuItem value="json">Structured JSON</MenuItem>
                 </Select>
               </FormControl>

@@ -5,12 +5,44 @@ import {
   type AiInsightsResponse,
   type ChatMessage,
   type ConnectionStatus,
+  type FxRatesResponse,
   type HistoryPoint,
   type NewsItem,
   type PortfolioData,
   type PortfolioEvaluationResponse,
   type ToastMessage,
 } from '../types/portfolio';
+import { FX_TO_CHF } from '../utils/format';
+
+const STORAGE_KEYS = {
+  aiInsights: 'ibkr_ai_insights_v1',
+  evaluation: 'ibkr_ai_evaluation_v1',
+  evalChat: 'ibkr_ai_eval_chat_v1',
+  positionChat: 'ibkr_ai_position_chat_v1',
+};
+
+function loadJsonStorage<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJsonStorage(key: string, value: unknown): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value === null || value === undefined) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // Ignore storage quota or serialization errors
+  }
+}
 
 const savedTheme = typeof window !== 'undefined' ? localStorage.getItem('theme') : null;
 const initialTheme: 'light' | 'dark' = savedTheme === 'light' ? 'light' : 'dark';
@@ -28,6 +60,8 @@ interface PortfolioStoreState {
   news: NewsItem[];
   newsLoading: boolean;
   lastUpdatedAt: string | null;
+  fxRates: Record<string, number>;
+  fxMeta: { source: string; is_live: boolean; updated_at: string } | null;
 
   aiInsights: AiInsightsResponse | null;
   aiLoading: boolean;
@@ -54,9 +88,11 @@ interface PortfolioStoreState {
   setHistory: (points: HistoryPoint[]) => void;
   setNews: (items: NewsItem[]) => void;
   setNewsLoading: (loading: boolean) => void;
+  setFxRates: (resp: FxRatesResponse) => void;
 
   setAiInsights: (data: AiInsightsResponse) => void;
   setAiLoading: (loading: boolean) => void;
+  clearAiCache: () => void;
 
   setEvaluation: (data: PortfolioEvaluationResponse) => void;
   setEvaluationLoading: (loading: boolean) => void;
@@ -86,16 +122,18 @@ export const usePortfolioStore = create<PortfolioStoreState>((set) => ({
   news: [],
   newsLoading: false,
   lastUpdatedAt: null,
+  fxRates: { ...FX_TO_CHF },
+  fxMeta: null,
 
-  aiInsights: null,
+  aiInsights: loadJsonStorage<AiInsightsResponse | null>(STORAGE_KEYS.aiInsights, null),
   aiLoading: false,
 
-  evaluation: null,
+  evaluation: loadJsonStorage<PortfolioEvaluationResponse | null>(STORAGE_KEYS.evaluation, null),
   evaluationLoading: false,
-  evalChatHistory: [],
+  evalChatHistory: loadJsonStorage<ChatMessage[]>(STORAGE_KEYS.evalChat, []),
   evalChatLoading: false,
 
-  positionChatMap: {},
+  positionChatMap: loadJsonStorage<Record<string, ChatMessage[]>>(STORAGE_KEYS.positionChat, {}),
   positionChatLoading: {},
   activePositionChatSymbol: null,
 
@@ -129,31 +167,54 @@ export const usePortfolioStore = create<PortfolioStoreState>((set) => ({
   setHistory: (points) => set({ history: points }),
   setNews: (items) => set({ news: items, newsLoading: false }),
   setNewsLoading: (loading) => set({ newsLoading: loading }),
+  setFxRates: (resp) =>
+    set({
+      fxRates: resp.rates,
+      fxMeta: { source: resp.source, is_live: resp.is_live, updated_at: resp.updated_at },
+    }),
 
-  setAiInsights: (data) => set({ aiInsights: data, aiLoading: false }),
+  setAiInsights: (data) => {
+    saveJsonStorage(STORAGE_KEYS.aiInsights, data);
+    set({ aiInsights: data, aiLoading: false });
+  },
   setAiLoading: (loading) => set({ aiLoading: loading }),
 
-  setEvaluation: (data) => set({ evaluation: data, evaluationLoading: false }),
+  setEvaluation: (data) => {
+    saveJsonStorage(STORAGE_KEYS.evaluation, data);
+    set({ evaluation: data, evaluationLoading: false });
+  },
   setEvaluationLoading: (loading) => set({ evaluationLoading: loading }),
-  appendEvalChat: (msg) => set((s) => ({ evalChatHistory: [...s.evalChatHistory, msg] })),
-  clearEvalChat: () => set({ evalChatHistory: [] }),
+  appendEvalChat: (msg) =>
+    set((s) => {
+      const next = [...s.evalChatHistory, msg];
+      saveJsonStorage(STORAGE_KEYS.evalChat, next);
+      return { evalChatHistory: next };
+    }),
+  clearEvalChat: () => {
+    saveJsonStorage(STORAGE_KEYS.evalChat, []);
+    set({ evalChatHistory: [] });
+  },
   setEvalChatLoading: (loading) => set({ evalChatLoading: loading }),
 
   setActivePositionChatSymbol: (symbol) => set({ activePositionChatSymbol: symbol }),
   appendPositionChat: (symbol, msg) =>
-    set((s) => ({
-      positionChatMap: {
+    set((s) => {
+      const next = {
         ...s.positionChatMap,
         [symbol]: [...(s.positionChatMap[symbol] ?? []), msg],
-      },
-    })),
+      };
+      saveJsonStorage(STORAGE_KEYS.positionChat, next);
+      return { positionChatMap: next };
+    }),
   clearPositionChat: (symbol) =>
-    set((s) => ({
-      positionChatMap: {
+    set((s) => {
+      const next = {
         ...s.positionChatMap,
         [symbol]: [],
-      },
-    })),
+      };
+      saveJsonStorage(STORAGE_KEYS.positionChat, next);
+      return { positionChatMap: next };
+    }),
   setPositionChatLoading: (symbol, loading) =>
     set((s) => ({
       positionChatLoading: {
@@ -161,6 +222,19 @@ export const usePortfolioStore = create<PortfolioStoreState>((set) => ({
         [symbol]: loading,
       },
     })),
+
+  clearAiCache: () => {
+    saveJsonStorage(STORAGE_KEYS.aiInsights, null);
+    saveJsonStorage(STORAGE_KEYS.evaluation, null);
+    saveJsonStorage(STORAGE_KEYS.evalChat, null);
+    saveJsonStorage(STORAGE_KEYS.positionChat, null);
+    set({
+      aiInsights: null,
+      evaluation: null,
+      evalChatHistory: [],
+      positionChatMap: {},
+    });
+  },
 
   setPendingActionsCount: (count) => set({ pendingActionsCount: count }),
   setExportModalOpen: (open) => set({ exportModalOpen: open }),

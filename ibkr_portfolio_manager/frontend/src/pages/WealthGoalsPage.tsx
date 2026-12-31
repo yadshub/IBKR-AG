@@ -12,6 +12,7 @@ import {
   LinearProgress,
   MenuItem,
   Select,
+  Switch,
   TextField,
   Typography,
   useTheme,
@@ -26,17 +27,23 @@ import SaveRoundedIcon from '@mui/icons-material/SaveRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
 import { api } from '../services/api';
 import { usePortfolioStore } from '../store/usePortfolioStore';
 import { DataTable } from '../components/DataTable';
 import { formatChf, formatPercent } from '../utils/format';
-import type { LookthroughCompanyRow, WholeWalletSnapshot } from '../types/portfolio';
+import type { GoalsProgressResponse, LookthroughCompanyRow, WholeWalletSnapshot } from '../types/portfolio';
 
 const DONUT_COLORS = ['#1A4B84', '#006874', '#7C5800', '#1B7A43', '#6750A4', '#BA1A1A', '#4FD8EB', '#F2BF6D'];
 
@@ -52,6 +59,7 @@ export const WealthGoalsPage: React.FC = () => {
   const showToast = usePortfolioStore((s) => s.showToast);
 
   const [snapshot, setSnapshot] = useState<WholeWalletSnapshot | null>(null);
+  const [goalsData, setGoalsData] = useState<GoalsProgressResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Pillar 3a form
@@ -62,22 +70,45 @@ export const WealthGoalsPage: React.FC = () => {
 
   // Wealth profile form
   const [wpAge, setWpAge] = useState(36);
+  const [wpRetAge, setWpRetAge] = useState(65);
+  const [wpCanton, setWpCanton] = useState('ZH');
+  const [wpMunicipality, setWpMunicipality] = useState('Bonstetten');
   const [wpIbkrMonthly, setWpIbkrMonthly] = useState(500);
+  const [wpViacMonthly, setWpViacMonthly] = useState(605);
   const [wpFlatFee, setWpFlatFee] = useState(5);
+  const [wpMaxStockPct, setWpMaxStockPct] = useState(15);
   const [wpEfTarget, setWpEfTarget] = useState(30000);
+  const [wpEduTarget, setWpEduTarget] = useState(100000);
+  const [wpEduYear, setWpEduYear] = useState(2041);
+  const [wpRetTarget, setWpRetTarget] = useState(500000);
+  const [wpRetYear, setWpRetYear] = useState(2055);
   const [wpRetLoc, setWpRetLoc] = useState('open_ch_or_india');
   const [wpBusy, setWpBusy] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, prof] = await Promise.all([api.getWealthOverview(), api.getWealthProfile()]);
+      const [ov, prof, gl] = await Promise.all([
+        api.getWealthOverview(),
+        api.getWealthProfile(),
+        api.getGoals().catch(() => null),
+      ]);
       if (ov.success) setSnapshot(ov.data);
+      if (gl?.success) setGoalsData(gl.data);
       if (prof.success && prof.profile) {
         setWpAge(prof.profile.personal?.age ?? 36);
+        setWpRetAge(prof.profile.personal?.retirement_age ?? 65);
+        setWpCanton(prof.profile.personal?.canton ?? 'ZH');
+        setWpMunicipality(prof.profile.personal?.municipality ?? 'Bonstetten');
         setWpIbkrMonthly(prof.profile.cashflow?.ibkr_monthly_contribution_chf ?? 500);
+        setWpViacMonthly(prof.profile.cashflow?.viac_monthly_contribution_chf ?? 605);
         setWpFlatFee(prof.profile.execution_rules?.ibkr_flat_commission_chf ?? 5);
+        setWpMaxStockPct(prof.profile.execution_rules?.max_single_stock_pct ?? 15);
         setWpEfTarget(prof.profile.milestones?.emergency_fund?.target_chf ?? 30000);
+        setWpEduTarget(prof.profile.milestones?.son_education?.target_chf ?? 100000);
+        setWpEduYear(prof.profile.milestones?.son_education?.target_year ?? 2041);
+        setWpRetTarget(prof.profile.milestones?.retirement?.target_chf ?? 500000);
+        setWpRetYear(prof.profile.milestones?.retirement?.target_year ?? 2055);
         setWpRetLoc(prof.profile.personal?.retirement_location ?? 'open_ch_or_india');
       }
     } catch (err) {
@@ -113,10 +144,26 @@ export const WealthGoalsPage: React.FC = () => {
     setWpBusy(true);
     try {
       await api.updateWealthProfile({
-        personal: { age: wpAge, retirement_location: wpRetLoc },
-        cashflow: { ibkr_monthly_contribution_chf: wpIbkrMonthly },
-        execution_rules: { ibkr_flat_commission_chf: wpFlatFee },
-        milestones: { emergency_fund: { target_chf: wpEfTarget } },
+        personal: {
+          age: wpAge,
+          retirement_age: wpRetAge,
+          canton: wpCanton.trim().toUpperCase() || 'ZH',
+          municipality: wpMunicipality.trim() || 'Bonstetten',
+          retirement_location: wpRetLoc,
+        },
+        cashflow: {
+          ibkr_monthly_contribution_chf: wpIbkrMonthly,
+          viac_monthly_contribution_chf: wpViacMonthly,
+        },
+        execution_rules: {
+          ibkr_flat_commission_chf: wpFlatFee,
+          max_single_stock_pct: wpMaxStockPct,
+        },
+        milestones: {
+          emergency_fund: { target_chf: wpEfTarget },
+          son_education: { target_chf: wpEduTarget, target_year: wpEduYear },
+          retirement: { target_chf: wpRetTarget, target_year: wpRetYear },
+        },
       });
       showToast('Wealth profile saved!', 'success');
       await loadData();
@@ -124,6 +171,16 @@ export const WealthGoalsPage: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Failed to save profile.', 'error');
     } finally {
       setWpBusy(false);
+    }
+  };
+
+  const handleToggleGoal = async (goalKey: string) => {
+    try {
+      const res = await api.toggleGoal(goalKey);
+      showToast(res.message || 'Goal updated.', 'success');
+      await loadData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to toggle goal.', 'error');
     }
   };
 
@@ -488,6 +545,107 @@ export const WealthGoalsPage: React.FC = () => {
         </CardContent>
       </Card>
 
+      {/* Retirement Projections & 3-Pillar System */}
+      {goalsData && (
+        <Card>
+          <CardContent sx={{ p: 2.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2 }}>
+              Retirement Projections &amp; Swiss 3-Pillar System
+            </Typography>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '7fr 5fr' }, gap: 3, alignItems: 'center' }}>
+              <Box sx={{ width: '100%', height: 240 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={Object.entries(goalsData.projections ?? {}).map(([scenario, vals]) => ({
+                      name: `${scenario.charAt(0).toUpperCase() + scenario.slice(1)} (${vals.annual_return})`,
+                      Contributions: vals.total_contributions,
+                      Growth: vals.growth,
+                    }))}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: theme.palette.text.secondary, fontSize: 11 }} />
+                    <YAxis
+                      tick={{ fill: theme.palette.text.secondary, fontSize: 11 }}
+                      tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`}
+                    />
+                    <RechartsTooltip
+                      contentStyle={{
+                        backgroundColor: theme.palette.m3.surfaceContainerHigh,
+                        border: `1px solid ${theme.palette.divider}`,
+                        borderRadius: 12,
+                      }}
+                      formatter={(val: number) => formatChf(val, 0)}
+                    />
+                    <Legend />
+                    <Bar dataKey="Contributions" stackId="a" fill={theme.palette.primary.main} radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="Growth" stackId="a" fill={theme.palette.profit.main} radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </Box>
+
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {Object.entries(goalsData.pillar_system ?? {}).map(([key, pillar]) => (
+                  <Box key={key} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: theme.palette.m3.surfaceContainer }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{pillar.title}</Typography>
+                      {pillar.current_balance_chf !== undefined ? (
+                        <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 700 }}>
+                          {formatChf(pillar.current_balance_chf, 0)}
+                        </Typography>
+                      ) : pillar.monthly_allocation !== undefined ? (
+                        <Typography variant="caption" className="tabular-nums" sx={{ fontWeight: 700 }}>
+                          {formatChf(pillar.monthly_allocation, 0)}/mo
+                        </Typography>
+                      ) : pillar.estimated_monthly !== undefined ? (
+                        <Typography variant="caption" className="tabular-nums" color="text.secondary">
+                          ~{formatChf(pillar.estimated_monthly, 0)}/mo
+                        </Typography>
+                      ) : null}
+                    </Box>
+                    {pillar.description && (
+                      <Typography variant="caption" color="text.secondary">{pillar.description}</Typography>
+                    )}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+
+            {Object.keys(goalsData.goals ?? {}).length > 0 && (
+              <Box sx={{ mt: 2.5, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 1.25 }}>
+                {Object.entries(goalsData.goals ?? {}).map(([key, g]) => (
+                  <Box
+                    key={key}
+                    sx={{
+                      px: 2,
+                      py: 1.25,
+                      borderRadius: 2.5,
+                      border: `1px solid ${theme.palette.divider}`,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 1,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>{g.title || key}</Typography>
+                      <Typography variant="caption" color="text.secondary" className="tabular-nums">
+                        {formatChf(g.current, 0)} / {formatChf(g.target, 0)} · {g.projected_completion || g.timeline || ''}
+                      </Typography>
+                    </Box>
+                    <Switch
+                      size="small"
+                      checked={g.enabled !== false}
+                      onChange={() => handleToggleGoal(key)}
+                      inputProps={{ 'aria-label': `Toggle ${g.title || key}` }}
+                    />
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Wealth Profile Settings */}
       <Card>
         <CardContent sx={{ p: 2.5 }}>
@@ -507,12 +665,21 @@ export const WealthGoalsPage: React.FC = () => {
           <Box
             component="form"
             onSubmit={handleSaveProfile}
-            sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(6, 1fr)' }, gap: 2, alignItems: 'center' }}
+            sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, alignItems: 'center' }}
           >
             <TextField size="small" type="number" label="Age" value={wpAge} onChange={(e) => setWpAge(Number(e.target.value))} inputProps={{ min: 18, max: 90 }} required />
+            <TextField size="small" type="number" label="Retirement Age" value={wpRetAge} onChange={(e) => setWpRetAge(Number(e.target.value))} inputProps={{ min: 40, max: 85 }} required />
+            <TextField size="small" label="Canton" value={wpCanton} onChange={(e) => setWpCanton(e.target.value)} />
+            <TextField size="small" label="Municipality" value={wpMunicipality} onChange={(e) => setWpMunicipality(e.target.value)} />
             <TextField size="small" type="number" label="IBKR Monthly (CHF)" value={wpIbkrMonthly} onChange={(e) => setWpIbkrMonthly(Number(e.target.value))} inputProps={{ step: 10, min: 0 }} required />
+            <TextField size="small" type="number" label="VIAC 3a Monthly (CHF)" value={wpViacMonthly} onChange={(e) => setWpViacMonthly(Number(e.target.value))} inputProps={{ step: 10, min: 0 }} required />
             <TextField size="small" type="number" label="IBKR Flat Fee (CHF)" value={wpFlatFee} onChange={(e) => setWpFlatFee(Number(e.target.value))} inputProps={{ step: 0.5, min: 0 }} required />
+            <TextField size="small" type="number" label="Max Single Stock (%)" value={wpMaxStockPct} onChange={(e) => setWpMaxStockPct(Number(e.target.value))} inputProps={{ step: 1, min: 1, max: 100 }} required />
             <TextField size="small" type="number" label="Emergency Target (CHF)" value={wpEfTarget} onChange={(e) => setWpEfTarget(Number(e.target.value))} inputProps={{ step: 500, min: 0 }} required />
+            <TextField size="small" type="number" label="Education Target (CHF)" value={wpEduTarget} onChange={(e) => setWpEduTarget(Number(e.target.value))} inputProps={{ step: 1000, min: 0 }} />
+            <TextField size="small" type="number" label="Education Year" value={wpEduYear} onChange={(e) => setWpEduYear(Number(e.target.value))} inputProps={{ min: 2026, max: 2070 }} />
+            <TextField size="small" type="number" label="Retirement Target (CHF)" value={wpRetTarget} onChange={(e) => setWpRetTarget(Number(e.target.value))} inputProps={{ step: 5000, min: 0 }} />
+            <TextField size="small" type="number" label="Retirement Year" value={wpRetYear} onChange={(e) => setWpRetYear(Number(e.target.value))} inputProps={{ min: 2026, max: 2080 }} />
             <FormControl size="small">
               <InputLabel>Retirement Location</InputLabel>
               <Select label="Retirement Location" value={wpRetLoc} onChange={(e) => setWpRetLoc(String(e.target.value))}>
@@ -521,7 +688,7 @@ export const WealthGoalsPage: React.FC = () => {
                 <MenuItem value="india">India</MenuItem>
               </Select>
             </FormControl>
-            <Button type="submit" variant="contained" startIcon={<SaveRoundedIcon />} disabled={wpBusy} fullWidth>
+            <Button type="submit" variant="contained" startIcon={<SaveRoundedIcon />} disabled={wpBusy} sx={{ gridColumn: { sm: 'span 2', lg: 'span 2' } }}>
               Save Profile
             </Button>
           </Box>

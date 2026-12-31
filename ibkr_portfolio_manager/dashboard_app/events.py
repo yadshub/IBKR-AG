@@ -3,16 +3,23 @@ from flask import request
 from flask_socketio import emit
 from datetime import datetime
 import logging
+import threading
+import time
 
 from . import socketio
+from config import DASHBOARD_CONFIG, MONITORING_CONFIG
 from ibkr_connector import get_ibkr_connector
 from .services.news import get_financial_news
 from .services.portfolio import position_tracker
+from .services.portfolio_schema import convert_to_chf
 from .services.ai_advisor import get_ai_investment_recommendations
 from .services.manual_assets import manual_asset_manager
 from .services.history_manager import get_history_manager
 
 logger = logging.getLogger(__name__)
+
+_monitor_lock = threading.Lock()
+_monitor_running = False
 
 # SocketIO Event Handlers
 @socketio.on('connect')
@@ -54,6 +61,89 @@ def enrich_portfolio_data(portfolio_data, is_simulation: bool = False):
         pos.update(metrics)
     return portfolio_data
 
+def _build_live_portfolio_payload(connector):
+    """Build an enriched live portfolio payload including daily P&L backfill and manual assets."""
+    portfolio_data = connector.get_portfolio_data()
+    is_sim = connector._is_simulation_mode()
+    portfolio_data = enrich_portfolio_data(portfolio_data, is_simulation=is_sim)
+
+    account = portfolio_data.get('account')
+    if isinstance(account, dict):
+        raw_daily = account.get('daily_pnl')
+        if raw_daily is None or float(raw_daily or 0.0) == 0.0:
+            backfill = 0.0
+            has_nonzero = False
+            for pos in portfolio_data.get('positions', []):
+                val = pos.get('today_change_value')
+                if val is not None and float(val or 0.0) != 0.0:
+                    has_nonzero = True
+                    chf_val, _ = convert_to_chf(float(val), pos.get('Currency', 'CHF'))
+                    backfill += chf_val
+            if has_nonzero:
+                account['daily_pnl'] = round(backfill, 2)
+            elif raw_daily is None:
+                account['daily_pnl'] = 0.0
+
+    try:
+        manual_data_list = manual_asset_manager.get_all_assets()
+        total_manual_value = manual_asset_manager.get_total_value_chf()
+        portfolio_data['manual_assets'] = {
+            'total_value_chf': total_manual_value,
+            'assets': manual_data_list,
+        }
+        if isinstance(account, dict):
+            account['ibkr_total_value'] = account.get('total_value', 0)
+    except Exception as e:
+        logger.error(f"Error getting manual assets: {e}")
+
+    return portfolio_data, is_sim
+
+
+def _monitor_loop():
+    """Single background loop pushing periodic portfolio updates and NAV snapshots."""
+    global _monitor_running
+    update_interval = max(5, int(DASHBOARD_CONFIG.get('update_interval', 30)))
+    snapshot_interval = max(60, int(MONITORING_CONFIG.get('snapshot_interval', 300)))
+    save_snapshots = bool(MONITORING_CONFIG.get('save_snapshots', True))
+    last_snapshot_ts = 0.0
+    logger.info(
+        f"Starting live monitor loop (interval={update_interval}s, snapshot_interval={snapshot_interval}s, save_snapshots={save_snapshots})"
+    )
+    try:
+        while True:
+            socketio.sleep(update_interval)
+            connector = get_ibkr_connector()
+            if not connector.connected or not connector.monitoring:
+                logger.info("Monitor loop stopping: IBKR disconnected or monitoring stopped")
+                break
+            try:
+                payload, is_sim = _build_live_portfolio_payload(connector)
+                if save_snapshots and not is_sim and (time.monotonic() - last_snapshot_ts) >= snapshot_interval:
+                    acct = payload.get('account') or {}
+                    ibkr_total = float(acct.get('total_value') or 0.0) + float(acct.get('total_cash') or 0.0)
+                    if ibkr_total > 0:
+                        get_history_manager().add_snapshot(ibkr_total)
+                        last_snapshot_ts = time.monotonic()
+                        logger.info(f"Saved automatic NAV snapshot: CHF {ibkr_total:,.2f}")
+                socketio.emit('portfolio_update', payload)
+            except Exception as exc:
+                logger.error(f"Error in monitor loop tick: {exc}")
+    finally:
+        with _monitor_lock:
+            _monitor_running = False
+        logger.info("Monitor loop exited")
+
+
+def _ensure_monitor_loop():
+    """Start the background monitor loop if not already running."""
+    global _monitor_running
+    with _monitor_lock:
+        if _monitor_running:
+            return
+        _monitor_running = True
+    socketio.start_background_task(_monitor_loop)
+
+
 @socketio.on('connect_ibkr')
 def handle_connect_ibkr():
     """Handle IBKR connection request"""
@@ -70,33 +160,12 @@ def handle_connect_ibkr():
             logger.info(f"Successfully connected to IBKR: {status}")
             emit('connection_status', status)
             
-            # Send initial portfolio data
-            portfolio_data = connector.get_portfolio_data()
-            
-            # ENRICH DATA (Sparklines, etc.)
-            portfolio_data = enrich_portfolio_data(
-                portfolio_data,
-                is_simulation=connector._is_simulation_mode(),
-            )
-            
-            # ADD MANUAL ASSETS SEPARATELY
-            try:
-                # Get raw assets object (returns list)
-                manual_data_list = manual_asset_manager.get_all_assets()
-                total_manual_value = manual_asset_manager.get_total_value_chf()
-                
-                portfolio_data['manual_assets'] = {
-                    'total_value_chf': total_manual_value,
-                    'assets': manual_data_list
-                }
-                
-                if 'account' in portfolio_data:
-                    current_total = portfolio_data['account'].get('total_value', 0)
-                    portfolio_data['account']['ibkr_total_value'] = current_total
-            except Exception as e:
-                logger.error(f"Error getting manual assets: {e}")
-                
+            # Send initial enriched portfolio data
+            portfolio_data, _ = _build_live_portfolio_payload(connector)
             emit('portfolio_update', portfolio_data)
+
+            # Ensure single periodic auto-refresh + snapshot loop is running
+            _ensure_monitor_loop()
             
         else:
             logger.error("Failed to connect to IBKR")
@@ -156,12 +225,7 @@ def handle_data_update():
         connector = get_ibkr_connector()
         
         if connector.connected:
-            # Get real portfolio data from IBKR
-            portfolio_data = connector.get_portfolio_data()
-            
-            # Enrich with historical metrics
-            is_sim = connector._is_simulation_mode()
-            portfolio_data = enrich_portfolio_data(portfolio_data, is_simulation=is_sim)
+            portfolio_data, is_sim = _build_live_portfolio_payload(connector)
 
             # DIAGNOSTIC: LOG DATA FOR USER VERIFICATION
             logger.info("\n" + "="*50)
@@ -172,24 +236,6 @@ def handle_data_update():
                 logger.info("First Position Sample:")
                 logger.info(portfolio_data['positions'][0])
             logger.info("="*50 + "\n")
-
-            # ADD MANUAL ASSETS SEPARATELY
-            try:
-                manual_data_list = manual_asset_manager.get_all_assets()
-                total_manual_value = manual_asset_manager.get_total_value_chf()
-                
-                portfolio_data['manual_assets'] = {
-                    'total_value_chf': total_manual_value,
-                    'assets': manual_data_list
-                }
-                
-                if 'account' in portfolio_data:
-                    current_total = portfolio_data['account'].get('total_value', 0)
-                    portfolio_data['account']['ibkr_total_value'] = current_total
-                    # MODIFICATION: Keep total_value as IBKR only
-                    # portfolio_data['account']['total_value'] = current_total + total_manual_value
-            except Exception as e:
-                logger.error(f"Error getting manual assets: {e}")
             
             data_label = "simulated" if is_sim else "real"
             logger.info(f"Retrieved {data_label} IBKR data: {len(portfolio_data.get('positions', []))} positions")

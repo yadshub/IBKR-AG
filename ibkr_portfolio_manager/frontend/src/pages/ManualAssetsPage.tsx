@@ -42,6 +42,7 @@ import type { ManualAsset } from '../types/portfolio';
 export const ManualAssetsPage: React.FC = () => {
   const theme = useTheme();
   const showToast = usePortfolioStore((s) => s.showToast);
+  const fxRates = usePortfolioStore((s) => s.fxRates);
 
   const [assets, setAssets] = useState<ManualAsset[]>([]);
   const [name, setName] = useState('');
@@ -56,7 +57,17 @@ export const ManualAssetsPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const [editAsset, setEditAsset] = useState<ManualAsset | null>(null);
-  const [editBalance, setEditBalance] = useState('');
+  const [editForm, setEditForm] = useState({
+    name: '',
+    institution: 'Wise',
+    category: 'cash',
+    purpose: 'investable_wealth',
+    region: 'Switzerland',
+    lookthrough_profile: '',
+    currency: 'CHF',
+    balance: '',
+    maturity_date: '',
+  });
   const [deleteTarget, setDeleteTarget] = useState<ManualAsset | null>(null);
 
   const loadAssets = useCallback(async () => {
@@ -101,17 +112,27 @@ export const ManualAssetsPage: React.FC = () => {
     }
   };
 
-  const handleUpdateBalance = async () => {
+  const handleUpdateAsset = async () => {
     if (!editAsset) return;
-    const bal = parseFloat(editBalance);
-    if (Number.isNaN(bal) || bal < 0) return;
+    const bal = parseFloat(editForm.balance);
+    if (!editForm.name.trim() || Number.isNaN(bal) || bal < 0) return;
     try {
-      await api.updateManualAsset(editAsset.id, { balance: bal });
-      showToast(`Updated ${editAsset.name}.`, 'success');
+      await api.updateManualAsset(editAsset.id, {
+        name: editForm.name.trim(),
+        institution: editForm.institution,
+        category: editForm.category,
+        purpose: editForm.purpose,
+        region: editForm.region,
+        lookthrough_profile: editForm.lookthrough_profile,
+        currency: editForm.currency,
+        balance: bal,
+        maturity_date: editForm.maturity_date,
+      });
+      showToast(`Updated ${editForm.name.trim()}.`, 'success');
       setEditAsset(null);
       await loadAssets();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update balance.', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to update asset.', 'error');
     }
   };
 
@@ -127,8 +148,8 @@ export const ManualAssetsPage: React.FC = () => {
   };
 
   const totalChf = useMemo(
-    () => assets.reduce((sum, a) => sum + approxChf(Number(a.balance || 0), a.currency), 0),
-    [assets],
+    () => assets.reduce((sum, a) => sum + approxChf(Number(a.balance || 0), a.currency, fxRates), 0),
+    [assets, fxRates],
   );
 
   const columns = useMemo<ColumnDef<ManualAsset, unknown>[]>(
@@ -163,9 +184,9 @@ export const ManualAssetsPage: React.FC = () => {
       },
       {
         id: 'chf_value',
-        header: 'Value (CHF est.)',
+        header: 'Value (CHF)',
         meta: { align: 'right' },
-        accessorFn: (r) => approxChf(Number(r.balance || 0), r.currency),
+        accessorFn: (r) => approxChf(Number(r.balance || 0), r.currency, fxRates),
         cell: (info) => (
           <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 700 }}>
             {formatChf(Number(info.getValue()))}
@@ -179,12 +200,23 @@ export const ManualAssetsPage: React.FC = () => {
         meta: { align: 'center' },
         cell: (info) => (
           <Box sx={{ display: 'flex', justifyContent: 'center', gap: 0.5 }}>
-            <Tooltip title="Edit balance">
+            <Tooltip title="Edit asset">
               <IconButton
                 size="small"
                 onClick={() => {
-                  setEditAsset(info.row.original);
-                  setEditBalance(String(info.row.original.balance));
+                  const row = info.row.original;
+                  setEditAsset(row);
+                  setEditForm({
+                    name: row.name,
+                    institution: row.institution,
+                    category: row.category,
+                    purpose: row.purpose,
+                    region: row.region,
+                    lookthrough_profile: row.lookthrough_profile || '',
+                    currency: row.currency,
+                    balance: String(row.balance),
+                    maturity_date: row.maturity_date || '',
+                  });
                 }}
               >
                 <EditRoundedIcon fontSize="small" />
@@ -199,7 +231,7 @@ export const ManualAssetsPage: React.FC = () => {
         ),
       },
     ],
-    [],
+    [fxRates],
   );
 
   return (
@@ -343,24 +375,102 @@ export const ManualAssetsPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Edit Balance Dialog */}
-      <Dialog open={Boolean(editAsset)} onClose={() => setEditAsset(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Edit Balance — {editAsset?.name}</DialogTitle>
-        <DialogContent>
+      {/* Full Edit Asset Dialog */}
+      <Dialog open={Boolean(editAsset)} onClose={() => setEditAsset(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>Edit Asset — {editAsset?.name}</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.75, pt: 1.5 }}>
           <TextField
             autoFocus
-            fullWidth
-            margin="dense"
-            type="number"
-            label={`Balance (${editAsset?.currency ?? 'CHF'})`}
-            inputProps={{ step: '0.01', min: '0' }}
-            value={editBalance}
-            onChange={(e) => setEditBalance(e.target.value)}
+            size="small"
+            label="Asset Name"
+            value={editForm.name}
+            onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+            required
+          />
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+            <FormControl size="small">
+              <InputLabel>Institution</InputLabel>
+              <Select label="Institution" value={editForm.institution} onChange={(e) => setEditForm((f) => ({ ...f, institution: String(e.target.value) }))}>
+                {['Wise', 'VIAC', 'UBS', 'Revolut', 'Kotak', 'Indian Bank', 'Other'].map((inst) => (
+                  <MenuItem key={inst} value={inst}>{inst}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl size="small">
+              <InputLabel>Category</InputLabel>
+              <Select label="Category" value={editForm.category} onChange={(e) => setEditForm((f) => ({ ...f, category: String(e.target.value) }))}>
+                <MenuItem value="cash">Liquid Cash</MenuItem>
+                <MenuItem value="pension_pillar_3a">Pension (Pillar 3a)</MenuItem>
+                <MenuItem value="investment">Investment / Stock</MenuItem>
+                <MenuItem value="real_estate">Real Estate</MenuItem>
+                <MenuItem value="other">Other</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl size="small">
+              <InputLabel>Wealth Bucket</InputLabel>
+              <Select label="Wealth Bucket" value={editForm.purpose} onChange={(e) => setEditForm((f) => ({ ...f, purpose: String(e.target.value) }))}>
+                <MenuItem value="investable_wealth">Investable Wealth</MenuItem>
+                <MenuItem value="emergency_fund">Emergency Fund (Ring-Fenced)</MenuItem>
+                <MenuItem value="pillar_3a">Pillar 3a</MenuItem>
+                <MenuItem value="education_fund">Son&apos;s Education (2041)</MenuItem>
+                <MenuItem value="house_reserve">House Reserve (Ring-Fenced)</MenuItem>
+                <MenuItem value="india_earmarked">India Earmarked</MenuItem>
+                <MenuItem value="ulip_locked">Locked ULIP</MenuItem>
+                <MenuItem value="illiquid_real_estate">Real Estate</MenuItem>
+                <MenuItem value="other">Other</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl size="small">
+              <InputLabel>Region</InputLabel>
+              <Select label="Region" value={editForm.region} onChange={(e) => setEditForm((f) => ({ ...f, region: String(e.target.value) }))}>
+                {['Switzerland', 'India', 'Global', 'US', 'Europe'].map((r) => (
+                  <MenuItem key={r} value={r}>{r}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
+          <FormControl size="small">
+            <InputLabel>Look-Through Profile</InputLabel>
+            <Select label="Look-Through Profile" value={editForm.lookthrough_profile} onChange={(e) => setEditForm((f) => ({ ...f, lookthrough_profile: String(e.target.value) }))}>
+              <MenuItem value="">Auto-detect</MenuItem>
+              <MenuItem value="viac_global_80">VIAC Global 80 (with bonds)</MenuItem>
+              <MenuItem value="ubs_world_100">UBS Vitainvest World 100</MenuItem>
+              <MenuItem value="cash">Cash (100%)</MenuItem>
+              <MenuItem value="gold">Gold / Commodities (100%)</MenuItem>
+              <MenuItem value="ulip">Locked ULIP (100%)</MenuItem>
+              <MenuItem value="real_estate">Real Estate (100%)</MenuItem>
+            </Select>
+          </FormControl>
+          <Box sx={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 1.5 }}>
+            <FormControl size="small">
+              <InputLabel>Currency</InputLabel>
+              <Select label="Currency" value={editForm.currency} onChange={(e) => setEditForm((f) => ({ ...f, currency: String(e.target.value) }))}>
+                {['CHF', 'USD', 'EUR', 'GBP', 'INR'].map((c) => (
+                  <MenuItem key={c} value={c}>{c}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              size="small"
+              type="number"
+              label="Balance"
+              inputProps={{ step: '0.01', min: '0' }}
+              value={editForm.balance}
+              onChange={(e) => setEditForm((f) => ({ ...f, balance: e.target.value }))}
+            />
+          </Box>
+          <TextField
+            size="small"
+            type="date"
+            label="Maturity Date (optional)"
+            slotProps={{ inputLabel: { shrink: true } }}
+            value={editForm.maturity_date}
+            onChange={(e) => setEditForm((f) => ({ ...f, maturity_date: e.target.value }))}
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setEditAsset(null)} color="inherit">Cancel</Button>
-          <Button variant="contained" onClick={handleUpdateBalance}>Update</Button>
+          <Button variant="contained" onClick={handleUpdateAsset}>Save Changes</Button>
         </DialogActions>
       </Dialog>
 

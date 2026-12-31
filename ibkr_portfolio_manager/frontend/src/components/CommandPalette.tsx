@@ -27,6 +27,8 @@ import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceW
 import CurrencyExchangeRoundedIcon from '@mui/icons-material/CurrencyExchangeRounded';
 import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded';
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded';
+import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import { useNavigate } from 'react-router-dom';
 import { usePortfolioStore } from '../store/usePortfolioStore';
 import { EMPTY_POSITIONS } from '../types/portfolio';
@@ -81,6 +83,8 @@ export const CommandPalette: React.FC = () => {
       { id: 'scenarios', label: 'Risk & Scenarios', subtitle: 'Alerts, stress tests & rebalancing', icon: <ShieldRoundedIcon />, action: go('/scenarios') },
       { id: 'assets', label: 'Manual Assets', subtitle: 'VIAC, UBS, India NRE & other assets', icon: <AccountBalanceWalletRoundedIcon />, action: go('/assets') },
       { id: 'remittance', label: 'Remittance Tracker', subtitle: 'CHF to INR transfers', icon: <CurrencyExchangeRoundedIcon />, action: go('/remittance') },
+      { id: 'transactions', label: 'Transactions', subtitle: 'Trades, dividends, withholding tax & Flex sync', icon: <ReceiptLongRoundedIcon />, action: go('/transactions') },
+      { id: 'settings', label: 'Settings & Diagnostics', subtitle: 'IBKR status, live FX rates, API keys & cache', icon: <SettingsRoundedIcon />, action: go('/settings') },
       {
         id: 'reports',
         label: 'Reports & Export',

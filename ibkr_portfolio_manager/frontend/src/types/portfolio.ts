@@ -278,13 +278,17 @@ export interface WholeWalletSnapshot {
 export interface WealthProfile {
   personal?: {
     age?: number;
+    retirement_age?: number;
     municipality?: string;
     canton?: string;
+    marginal_tax_rate_est?: number;
     ordinary_tax_assessment?: boolean;
     retirement_location?: string;
   };
   cashflow?: {
     ibkr_monthly_contribution_chf?: number;
+    viac_monthly_contribution_chf?: number;
+    ubs_3a_monthly_contribution_chf?: number;
   };
   execution_rules?: {
     ibkr_flat_commission_chf?: number;
@@ -421,6 +425,185 @@ export interface ToastMessage {
   id: string;
   message: string;
   severity: 'success' | 'info' | 'warning' | 'error';
+}
+
+export interface FxRatesResponse {
+  success: boolean;
+  rates: Record<string, number>;
+  source: string;
+  is_live: boolean;
+  updated_at: string;
+}
+
+export interface PerformanceAttributionItem {
+  symbol: string;
+  description: string;
+  weight: number;
+  position_value: number;
+  cost_basis: number;
+  position_return: number;
+  contribution: number;
+  currency: string;
+}
+
+export interface PerformanceAttributionResponse {
+  connected?: boolean;
+  attribution_data?: PerformanceAttributionItem[];
+  total_return?: number;
+  total_return_pct?: number;
+  total_portfolio_value?: number;
+  best_performer?: PerformanceAttributionItem | null;
+  worst_performer?: PerformanceAttributionItem | null;
+  top_winners?: PerformanceAttributionItem[];
+  top_losers?: PerformanceAttributionItem[];
+}
+
+export interface ScenarioTradeLeg {
+  action: 'buy' | 'sell';
+  symbol: string;
+  amount_chf: number;
+}
+
+export interface ScenarioImpactResponse {
+  connected?: boolean;
+  error?: string;
+  current_portfolio?: {
+    total_value: number;
+    invested_value: number;
+    cash_chf: number;
+    holdings_count: number;
+  };
+  projected_portfolio?: {
+    total_value: number;
+    invested_value: number;
+    cash_chf: number;
+    holdings_count: number;
+    holdings: Record<string, { symbol: string; name?: string; value_chf: number; percentage: number; currency?: string }>;
+  };
+  impact_summary?: {
+    value_change_chf: number;
+    value_change_pct: number;
+    estimated_transaction_costs: number;
+    estimated_foreign_withholding_tax: number;
+    estimated_swiss_verrechnungssteuer_reclaimable: number;
+  };
+  risk_metrics?: {
+    concentration_risk: string;
+    largest_position_pct: number;
+    swiss_exposure_pct: number;
+    diversification_score: number;
+  };
+}
+
+export interface GoalItem {
+  title?: string;
+  target?: number;
+  current?: number;
+  progress_pct?: number;
+  progress?: number;
+  remaining?: number;
+  priority?: string;
+  timeline?: string;
+  projected_completion?: string;
+  months_to_goal?: number | null;
+  enabled?: boolean;
+  description?: string;
+}
+
+export interface GoalsProgressResponse {
+  connected?: boolean;
+  goals?: Record<string, GoalItem>;
+  pillar_system?: Record<string, {
+    title: string;
+    estimated_monthly?: number;
+    current_annual_limit?: number;
+    current_balance_chf?: number;
+    ytd_contributed_chf?: number;
+    ytd_remaining_room_chf?: number;
+    monthly_allocation?: number;
+    is_maxed?: boolean;
+    description?: string;
+  }>;
+  monthly_breakdown?: {
+    total_investment: number;
+    viac_3a: number;
+    ubs_savings: number;
+    ibkr_investment: number;
+  };
+  projections?: Record<string, {
+    projected_value: number;
+    annual_return: string;
+    total_contributions: number;
+    growth: number;
+  }>;
+}
+
+export interface TransactionRecord {
+  id: string;
+  external_id?: string | null;
+  date: string;
+  symbol: string;
+  type: string;
+  quantity: number;
+  price: number;
+  amount: number;
+  amount_chf: number;
+  commission: number;
+  currency: string;
+  source: string;
+  notes?: string;
+  created_at?: string;
+}
+
+export interface TransactionsSummary {
+  count: number;
+  total_buys_chf: number;
+  total_sells_chf: number;
+  total_dividends_chf: number;
+  total_withholding_tax_chf: number;
+  total_commissions_chf: number;
+  net_cash_flow_chf: number;
+  by_type: Record<string, number>;
+}
+
+export interface TransactionsResponse {
+  success: boolean;
+  transactions: TransactionRecord[];
+  summary: TransactionsSummary;
+  available_years?: number[];
+}
+
+export interface DiagnosticsResponse {
+  success: boolean;
+  ibkr: {
+    host: string;
+    port: number;
+    client_id: number;
+    trading_mode: string;
+    connected: boolean;
+    monitoring: boolean;
+    simulation: boolean;
+  };
+  update_interval_sec: number;
+  api_keys: Record<string, boolean>;
+  llm_defaults: {
+    gemini_model: string;
+    claude_default_model: string;
+    claude_haiku_model: string;
+  };
+  fx_status: {
+    source: string;
+    is_live: boolean;
+    updated_at: string;
+    rates: Record<string, number>;
+  };
+  storage_counts: {
+    manual_assets: number;
+    transactions: number;
+    remittances: number;
+    history_points: number;
+  };
+  timestamp: string;
 }
 
 export const EMPTY_POSITIONS: Position[] = [];

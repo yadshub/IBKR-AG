@@ -48,6 +48,14 @@ export function initSocket(): Socket {
     store().setNewsLoading(true);
     socketInstance?.emit('request_news_update');
     refreshPendingActionsBadge();
+    api
+      .getFxRates()
+      .then((res) => {
+        if (res.success) store().setFxRates(res);
+      })
+      .catch(() => {
+        // Keep static fallback rates on network failure
+      });
   });
 
   socketInstance.on('disconnect', () => {

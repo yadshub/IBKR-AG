@@ -21,6 +21,7 @@ import threading
 
 from config import EXPORT_CONFIG
 from .storage import EXPORTS_DIR
+from .portfolio_schema import get_security_info
 from .swiss_strategy import SwissInvestmentStrategy
 from .swiss_market_data import SwissMarketDataHandler
 
@@ -842,7 +843,7 @@ class PortfolioExportManager:
                     symbol = pos.get('Symbol', '')
                     if symbol in all_swiss_symbols:
                         enhanced_pos['is_swiss_security'] = True
-                        enhanced_pos['swiss_company_name'] = symbol  # Placeholder for now
+                        enhanced_pos['swiss_company_name'] = get_security_info(symbol, pos.get('Currency', 'CHF')).get('name', symbol)
                         enhanced_pos['target_allocation_category'] = (
                             'Swiss ETF' if symbol in swiss_etf_symbols else 'Swiss Stock'
                         )

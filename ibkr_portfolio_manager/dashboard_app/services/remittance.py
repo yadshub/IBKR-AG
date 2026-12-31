@@ -90,6 +90,38 @@ class RemittanceManager:
                 return new_transaction
         return None
 
+    def update_transaction(self, transaction_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Validate, update, and atomically persist an existing remittance transaction."""
+        if not isinstance(updates, dict):
+            raise ValueError("Transaction update payload must be a JSON object.")
+
+        with self._lock:
+            data = self._load_data()
+            for idx, tx in enumerate(data["transactions"]):
+                if tx.get("id") == transaction_id:
+                    updated = dict(tx)
+                    if "date" in updates:
+                        updated["date"] = _validate_date(updates["date"])
+                    if "amount_chf" in updates:
+                        updated["amount_chf"] = round(_parse_positive_finite(updates["amount_chf"], "amount_chf"), 2)
+                    if "rate" in updates:
+                        updated["rate"] = round(_parse_positive_finite(updates["rate"], "rate"), 4)
+                    updated["amount_inr"] = round(float(updated["amount_chf"]) * float(updated["rate"]), 2)
+                    if "category" in updates:
+                        updated["category"] = str(updates.get("category") or "family_support").strip()
+                    if "destination" in updates:
+                        updated["destination"] = str(updates.get("destination") or "").strip()
+                    if "notes" in updates:
+                        updated["notes"] = str(updates.get("notes") or "").strip()
+                    updated["updated_at"] = datetime.now().isoformat()
+
+                    data["transactions"][idx] = updated
+                    data["transactions"].sort(key=lambda x: str(x.get("date") or ""), reverse=True)
+                    if not self._save_data(data):
+                        raise RuntimeError("Failed to persist updated remittance transaction.")
+                    return updated
+        return None
+
     def delete_transaction(self, transaction_id: str) -> bool:
         """Delete a transaction by ID; returns True only if deleted AND saved."""
         with self._lock:
